@@ -1,0 +1,384 @@
+{
+ "repo": "SkillCorner/opendata",
+ "commit": "4340d274572876239c154c90bc507a9b3250a656",
+ "files": {
+  "aggregates/aus1league_obraggregates_20242025.csv": {
+   "size": 263921,
+   "git_sha1": "e02399fa68bded51b54ce1c97a463583225d3fee"
+  },
+  "aggregates/aus1league_passingaggregates_20242025.csv": {
+   "size": 124039,
+   "git_sha1": "84c5e35a67282a689028fb500f529d5d11f003f8"
+  },
+  "aggregates/aus1league_physicalaggregates_20242025.csv": {
+   "size": 167312,
+   "git_sha1": "b80308d7662c8923dc82e0721e0b6f17df827d2e"
+  },
+  "bodypose/MANIFEST.json": {
+   "size": 1278,
+   "git_sha1": "5e17fa0985d67da7a3951af4cdf70b627f305183"
+  },
+  "bodypose/README.md": {
+   "size": 6542,
+   "git_sha1": "bb5f018ecc89511e0944b19cfa1616abada248c5"
+  },
+  "bodypose/raw/1925299.jsonl.zip": {
+   "size": 623408231,
+   "sha256": "0415665098d594fb5681815000f7a6312037788a3237910a9f41bb8de5c336a0",
+   "url": "https://huggingface.co/datasets/SkillCorner/opendata-bodypose/resolve/main/raw/1925299.jsonl.zip"
+  },
+  "bodypose/raw/1996435.jsonl.zip": {
+   "size": 644327811,
+   "sha256": "64bcab2be9776172d062521d9a97e0e6f391fc9cacb331f9e42a6fe88cf8434b",
+   "url": "https://huggingface.co/datasets/SkillCorner/opendata-bodypose/resolve/main/raw/1996435.jsonl.zip"
+  },
+  "bodypose/sample_1925299_phase406.jsonl.gz": {
+   "size": 1926895,
+   "git_sha1": "d778ddc2c0f1621c18f23fd2816351824f0ec647"
+  },
+  "matches.json": {
+   "size": 6648,
+   "git_sha1": "be9f7fd6906cca93b0d04c79692c016a08a34d98"
+  },
+  "matches/1874553/1874553_dynamic_events.csv": {
+   "size": 4738858,
+   "git_sha1": "eed14775ef167397844c6178efd7944d9b7af317"
+  },
+  "matches/1874553/1874553_match.json": {
+   "size": 33730,
+   "git_sha1": "51ef142ceba0f85700b376faf1fdbc4e4a728629"
+  },
+  "matches/1874553/1874553_phases_of_play.csv": {
+   "size": 115978,
+   "git_sha1": "a566fbbaf11cf47838cdf36e6d7fe17904b85f59"
+  },
+  "matches/1874553/1874553_tracking_extrapolated.jsonl": {
+   "size": 90729279,
+   "sha256": "ea97f58f8eaad925feaeacc6395ec24860dd80027af8a89450276adebd29d265",
+   "lfs": true
+  },
+  "matches/1886347/1886347_dynamic_events.csv": {
+   "size": 4918599,
+   "git_sha1": "2be820a13e2cb00da1868cb84ece20dfa64179d6"
+  },
+  "matches/1886347/1886347_match.json": {
+   "size": 27541,
+   "git_sha1": "10779035f95d26a30adf8330c351e4cc4d16a513"
+  },
+  "matches/1886347/1886347_phases_of_play.csv": {
+   "size": 121864,
+   "git_sha1": "2a37e6981af6f9b6e1f1878969927cd4234a549d"
+  },
+  "matches/1886347/1886347_tracking_extrapolated.jsonl": {
+   "size": 89280839,
+   "sha256": "3577e2803da95390f8b2f85d47829eb55fbbfee6211c94adc65db0dc78e46b41",
+   "lfs": true
+  },
+  "matches/1899585/1899585_dynamic_events.csv": {
+   "size": 4375032,
+   "git_sha1": "4dd13e8daf676d6440db45735dea0b7b80aa67e5"
+  },
+  "matches/1899585/1899585_match.json": {
+   "size": 27810,
+   "git_sha1": "42ca159d85dc59476bf5278961ccbda6633a3303"
+  },
+  "matches/1899585/1899585_phases_of_play.csv": {
+   "size": 119735,
+   "git_sha1": "c8df923b064575d49179301f93cedf8727106951"
+  },
+  "matches/1899585/1899585_tracking_extrapolated.jsonl": {
+   "size": 85550410,
+   "sha256": "90b6289ec2181192d1793ec6240fbbe8225ff0219c7956710c6278c31a661100",
+   "lfs": true
+  },
+  "matches/1925299/1925299_dynamic_events.csv": {
+   "size": 5043601,
+   "git_sha1": "09f226d38a3d9955d38ec32529a24c30c7958d22"
+  },
+  "matches/1925299/1925299_match.json": {
+   "size": 28396,
+   "git_sha1": "62b69aba5be11f795ccdbcf65c6d07f662832b66"
+  },
+  "matches/1925299/1925299_phases_of_play.csv": {
+   "size": 131104,
+   "git_sha1": "20c06b378f9a7181ab0e02de7c4a37779316386a"
+  },
+  "matches/1925299/1925299_tracking_extrapolated.jsonl": {
+   "size": 97091519,
+   "sha256": "48528be40ad82fa3e2b232e1af8d311705f7d6d119925ef199d2b59ea36fd3c9",
+   "lfs": true
+  },
+  "matches/1927964/1927964_dynamic_events.csv": {
+   "size": 5509112,
+   "git_sha1": "61ae1b281a540395512210910ca94d0058359fb8"
+  },
+  "matches/1927964/1927964_match.json": {
+   "size": 33400,
+   "git_sha1": "e42fb7edbd49c81e087d0d73cc885cc3095d6a20"
+  },
+  "matches/1927964/1927964_phases_of_play.csv": {
+   "size": 117263,
+   "git_sha1": "d1960e21564d61372824bf8a844c68b391e35abb"
+  },
+  "matches/1927964/1927964_tracking_extrapolated.jsonl": {
+   "size": 91049828,
+   "sha256": "858c7a756ca3d33017f864775af5999d2c0f364e58ab60ae040c8b9ebab17827",
+   "lfs": true
+  },
+  "matches/1953632/1953632_dynamic_events.csv": {
+   "size": 4643533,
+   "git_sha1": "2eacf92e64a6eee695af9b002880b6767ba31615"
+  },
+  "matches/1953632/1953632_match.json": {
+   "size": 27767,
+   "git_sha1": "b63200aace34ada146ab615e776d9a022f1a72ad"
+  },
+  "matches/1953632/1953632_phases_of_play.csv": {
+   "size": 114478,
+   "git_sha1": "bd5c07b7010bc00c73cedcef497aaaadf12a6455"
+  },
+  "matches/1953632/1953632_tracking_extrapolated.jsonl": {
+   "size": 90027965,
+   "sha256": "1c2014f97c3eff1ce2475203512c9d126930d7599c036105c9ac442d1de1667e",
+   "lfs": true
+  },
+  "matches/1959846/1959846_dynamic_events.csv": {
+   "size": 4499680,
+   "git_sha1": "dbe8ee1dd7c3890782cef8a886fb8b781e32c136"
+  },
+  "matches/1959846/1959846_match.json": {
+   "size": 32946,
+   "git_sha1": "3513a7cd787f59e3f8027ba17365c17d78878969"
+  },
+  "matches/1959846/1959846_phases_of_play.csv": {
+   "size": 128571,
+   "git_sha1": "9ba4d7dff66a1b73ae9fbc39a899c678e308f5e9"
+  },
+  "matches/1959846/1959846_tracking_extrapolated.jsonl": {
+   "size": 87710167,
+   "sha256": "5ba2d87f6fd1ba3138301b369bd9266be69416a2d799a3fba5b5ec8a52e1284b",
+   "lfs": true
+  },
+  "matches/1986691/1986691_dynamic_events.csv": {
+   "size": 4290910,
+   "git_sha1": "cf9f7a30cafb536c67c9f5afc3b176a9d7de066c"
+  },
+  "matches/1986691/1986691_match.json": {
+   "size": 33792,
+   "git_sha1": "dee942a7a5464f0730aff27b93b5269f5697d88b"
+  },
+  "matches/1986691/1986691_phases_of_play.csv": {
+   "size": 115267,
+   "git_sha1": "ce1b2c410fd4130f0f385520e5c5c6f908a4a933"
+  },
+  "matches/1986691/1986691_tracking_extrapolated.jsonl": {
+   "size": 88531597,
+   "sha256": "630e946950fe459f5e48872b01a36e6dfc319cf9027e7b98156150bb6e2c30f6",
+   "lfs": true
+  },
+  "matches/1996435/1996435_dynamic_events.csv": {
+   "size": 4964532,
+   "git_sha1": "72454b398b9301c03fa31aca9ede35e4efa419c7"
+  },
+  "matches/1996435/1996435_match.json": {
+   "size": 27830,
+   "git_sha1": "4b6aea20c71dd1128228aff2d8a12d848a0109af"
+  },
+  "matches/1996435/1996435_phases_of_play.csv": {
+   "size": 120335,
+   "git_sha1": "4c616f64b0ddf8f8d759a3f70dce22745c033600"
+  },
+  "matches/1996435/1996435_tracking_extrapolated.jsonl": {
+   "size": 88634016,
+   "sha256": "f42764d8bde290e8f738fa21141cadbed75408314b0b337bbf1d5a3444540a02",
+   "lfs": true
+  },
+  "matches/1996436/1996436_dynamic_events.csv": {
+   "size": 3760511,
+   "git_sha1": "10bc71299944a2d8e15d38908d5a157f4316763f"
+  },
+  "matches/1996436/1996436_match.json": {
+   "size": 32859,
+   "git_sha1": "61736f019eea4d8c97e891dfee3df7e169fc27ff"
+  },
+  "matches/1996436/1996436_phases_of_play.csv": {
+   "size": 104584,
+   "git_sha1": "1e4533bcffac6d8407f1e17a3e89a73a1756da2a"
+  },
+  "matches/1996436/1996436_tracking_extrapolated.jsonl": {
+   "size": 88945845,
+   "sha256": "fab9d331e06f3042c83ac17798901b49bb259c99a8f3b319cd0146263cde65e7",
+   "lfs": true
+  },
+  "matches/2006229/2006229_dynamic_events.csv": {
+   "size": 4778846,
+   "git_sha1": "9bb819dd51aa1756a04013103199c776717f2413"
+  },
+  "matches/2006229/2006229_match.json": {
+   "size": 28213,
+   "git_sha1": "71bff731f85f5266dafd4fa073b52ef66eb91ff8"
+  },
+  "matches/2006229/2006229_phases_of_play.csv": {
+   "size": 122340,
+   "git_sha1": "d0a3775cbdbda49b2cf5cef2981b4bdd4eb50fa2"
+  },
+  "matches/2006229/2006229_tracking_extrapolated.jsonl": {
+   "size": 90078007,
+   "sha256": "3ee193ba01f1fe2cbce087eca8a881c21b8b0ea3485ae6c3d7e32e8b2f51e738",
+   "lfs": true
+  },
+  "matches/2006363/2006363_dynamic_events.csv": {
+   "size": 4794999,
+   "git_sha1": "fcac96a21f909e4b2bad3a606dc89fabea263a6f"
+  },
+  "matches/2006363/2006363_match.json": {
+   "size": 33294,
+   "git_sha1": "edaf492c5fc4c98cb871a8ade25065e9a38d6ef7"
+  },
+  "matches/2006363/2006363_phases_of_play.csv": {
+   "size": 119862,
+   "git_sha1": "d97071f5b62d284d9670dfd73b64a916df8a520f"
+  },
+  "matches/2006363/2006363_tracking_extrapolated.jsonl": {
+   "size": 90591887,
+   "sha256": "61dfdbd83f8e654127b249b8503f062338c14ec0c9e65404bcf70fb7c1346bd4",
+   "lfs": true
+  },
+  "matches/2007448/2007448_dynamic_events.csv": {
+   "size": 4146729,
+   "git_sha1": "5aea97c02efd4bd0b6743ffddf61228ceda988d7"
+  },
+  "matches/2007448/2007448_match.json": {
+   "size": 32670,
+   "git_sha1": "7798b2874d7593e33c9700ba19b12b380a64c65b"
+  },
+  "matches/2007448/2007448_phases_of_play.csv": {
+   "size": 113871,
+   "git_sha1": "aaf6577efc71bfa092998f675abb0ab4e33fb4bc"
+  },
+  "matches/2007448/2007448_tracking_extrapolated.jsonl": {
+   "size": 90025383,
+   "sha256": "12d00d6e4257218812df6e4c4263c49387ba0313a83ff8d826c4416828f9c798",
+   "lfs": true
+  },
+  "matches/2007721/2007721_dynamic_events.csv": {
+   "size": 4653039,
+   "git_sha1": "a55b5132980dc1b90ae909e64a2c0a55069d631b"
+  },
+  "matches/2007721/2007721_match.json": {
+   "size": 33745,
+   "git_sha1": "0bbbabf46dd7330bf8d16faf979fbf576f37218d"
+  },
+  "matches/2007721/2007721_phases_of_play.csv": {
+   "size": 116997,
+   "git_sha1": "7b61a82555d8ea1fa958b5b0645e324cb08b59f0"
+  },
+  "matches/2007721/2007721_tracking_extrapolated.jsonl": {
+   "size": 92872706,
+   "sha256": "fea913b8d4cbde8d85c6bdf5f1a4b3fd203b78227e976a171c8ab0946705d378",
+   "lfs": true
+  },
+  "matches/2010085/2010085_dynamic_events.csv": {
+   "size": 4484006,
+   "git_sha1": "ef8e9435749fae31c2b3f6bab01731c3d7ddc6b5"
+  },
+  "matches/2010085/2010085_match.json": {
+   "size": 33744,
+   "git_sha1": "82b15d3e8cac13d0403259785302023ad89ab9ca"
+  },
+  "matches/2010085/2010085_phases_of_play.csv": {
+   "size": 115871,
+   "git_sha1": "dd1df31ea9e76118e99b8d1dc44377ebb72c4873"
+  },
+  "matches/2010085/2010085_tracking_extrapolated.jsonl": {
+   "size": 92516156,
+   "sha256": "04562d9754b2977c80430535e9b5733426bc4ce910db56fe7a3760876211ac5a",
+   "lfs": true
+  },
+  "matches/2011166/2011166_dynamic_events.csv": {
+   "size": 3846412,
+   "git_sha1": "40750a5f2da06c032a10c7ca50953f8d89e78078"
+  },
+  "matches/2011166/2011166_match.json": {
+   "size": 28420,
+   "git_sha1": "6468e14c07f0108c56cd3457544c106643161099"
+  },
+  "matches/2011166/2011166_phases_of_play.csv": {
+   "size": 121175,
+   "git_sha1": "0d191c3f8d3f373c41ee8110c2a196166c36e6e5"
+  },
+  "matches/2011166/2011166_tracking_extrapolated.jsonl": {
+   "size": 87441570,
+   "sha256": "8ec2937050930d87e4f52b2d65515f70ef8edd0ae2814bf40155c4448133390e",
+   "lfs": true
+  },
+  "matches/2013725/2013725_dynamic_events.csv": {
+   "size": 4508257,
+   "git_sha1": "bcca1fe2890119d20b9b7bd13c0a2f9245a7c5f0"
+  },
+  "matches/2013725/2013725_match.json": {
+   "size": 27899,
+   "git_sha1": "4309772e339cd1f9ebc2aeb4a429076287af3a00"
+  },
+  "matches/2013725/2013725_phases_of_play.csv": {
+   "size": 130821,
+   "git_sha1": "90d4885a26817703b0f7736b0e47703f59c3dc41"
+  },
+  "matches/2013725/2013725_tracking_extrapolated.jsonl": {
+   "size": 96059074,
+   "sha256": "13eb83329814ed5f5d73da8f8ab5c5979d6c8a7858e89e28a7fa8072f91fb250",
+   "lfs": true
+  },
+  "matches/2015213/2015213_dynamic_events.csv": {
+   "size": 4417152,
+   "git_sha1": "a4ce1f7555f6f9f53700823451b94f621785314e"
+  },
+  "matches/2015213/2015213_match.json": {
+   "size": 27937,
+   "git_sha1": "1d58d487d5ca7f8c9cfe28de8a9757e3fae2aff4"
+  },
+  "matches/2015213/2015213_phases_of_play.csv": {
+   "size": 134493,
+   "git_sha1": "b46c9cb5b1cdc30e2ddd5b9a316547122e1ebeff"
+  },
+  "matches/2015213/2015213_tracking_extrapolated.jsonl": {
+   "size": 102030769,
+   "sha256": "413990d0024d84856ce1f2a16866b8887472c0cea22c61caef0d1f46505a609e",
+   "lfs": true
+  },
+  "matches/2016236/2016236_dynamic_events.csv": {
+   "size": 4542962,
+   "git_sha1": "6dd13e08dc962c87ebd0392eadb60c06eec2d632"
+  },
+  "matches/2016236/2016236_match.json": {
+   "size": 33791,
+   "git_sha1": "8bb23c902bb3d5ea82092f6b9c8c20e2379fa67b"
+  },
+  "matches/2016236/2016236_phases_of_play.csv": {
+   "size": 133630,
+   "git_sha1": "8d0b1eefbbdae01260bd295d5133af6f02f8001d"
+  },
+  "matches/2016236/2016236_tracking_extrapolated.jsonl": {
+   "size": 94737872,
+   "sha256": "d78555f9dfd7d1ce9de38066d3c98e6d54417c6d45d73b1f1ce7e26f07263d8f",
+   "lfs": true
+  },
+  "matches/2017461/2017461_dynamic_events.csv": {
+   "size": 3957366,
+   "git_sha1": "68380a92e6fa7c3df056a2e5addc00af1d1a393a"
+  },
+  "matches/2017461/2017461_match.json": {
+   "size": 28545,
+   "git_sha1": "281fd462ac1ca85a6d9ed2d5b5d5a7654627abe4"
+  },
+  "matches/2017461/2017461_phases_of_play.csv": {
+   "size": 118313,
+   "git_sha1": "83fbec6d78c9acfed20593545bfda121821365e9"
+  },
+  "matches/2017461/2017461_tracking_extrapolated.jsonl": {
+   "size": 89543442,
+   "sha256": "59cfa5588efee041da439f44df5b5b92f2b7305571dc831164e3d05f7415787a",
+   "lfs": true
+  }
+ }
+}

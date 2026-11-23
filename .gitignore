@@ -1,0 +1,11 @@
+/past_submissions/
+
+# Reference copy of SkillCorner/opendata; the project downloads its own data
+/opendata-master/
+/opendata-master.zip
+
+# Downloaded on demand by tactical_toggle.data.download
+/data/
+*.part
+
+__pycache__/
