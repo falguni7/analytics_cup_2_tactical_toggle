@@ -1,5 +1,9 @@
 /past_submissions/
 
+# Personal planning notes
+/PLAN.md
+/WORKLOG.md
+
 # Reference copy of SkillCorner/opendata; the project downloads its own data
 /opendata-master/
 /opendata-master.zip
@@ -7,5 +11,8 @@
 # Downloaded on demand by tactical_toggle.data.download
 /data/
 *.part
+
+# Generated outputs (rerun the scripts to recreate)
+/reports/
 
 __pycache__/
