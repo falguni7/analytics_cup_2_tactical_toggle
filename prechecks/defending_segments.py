@@ -11,7 +11,7 @@ Outputs in reports/audit/:
   team_match_summary.csv      one row per team-match
   figures/*.png               duration histograms and per-team-match totals
 
-  python -m tactical_toggle.audit.defending_segments [--window 4 --stride 1]
+  python -m prechecks.defending_segments [--window 4 --stride 1]
 """
 
 from __future__ import annotations
