@@ -46,14 +46,19 @@ def keep_running(pos: torch.Tensor, pitch: torch.Tensor) -> torch.Tensor:
 def errors(pred: torch.Tensor, ds: WindowDataset) -> dict[str, torch.Tensor]:
     """Distance per window, frame and player, with the masks that apply."""
     real = ds.pos[:, :, OURS]
-    d = (pred - real).norm(dim=-1)                                        # [B, T, 11]
+    d = (pred.to(real.device) - real).norm(dim=-1)                                        # [B, T, 11]
     valid = ds.fmask[:, :, None].expand_as(d)
     return {"d": d, "valid": valid, "detected": valid & ds.det[:, :, OURS]}
 
 
-def table(ds: WindowDataset) -> pd.DataFrame:
+def baseline_preds(ds: WindowDataset) -> dict[str, torch.Tensor]:
+    return {"stand-still": stand_still(ds.pos), "keep-running": keep_running(ds.pos, ds.pitch)}
+
+
+def table(ds: WindowDataset, preds: dict[str, torch.Tensor] | None = None) -> pd.DataFrame:
+    """Error table for forecasts of our players [N, T, 11, 2] (default: the baselines)."""
     rows = []
-    preds = {"stand-still": stand_still(ds.pos), "keep-running": keep_running(ds.pos, ds.pitch)}
+    preds = baseline_preds(ds) if preds is None else preds
     gk = torch.zeros(11, dtype=torch.bool)
     gk[0] = True
     for name, pred in preds.items():

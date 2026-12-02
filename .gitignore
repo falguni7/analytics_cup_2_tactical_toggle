@@ -16,3 +16,6 @@
 /reports/
 
 __pycache__/
+
+# Training runs (checkpoints, logs)
+/runs/
