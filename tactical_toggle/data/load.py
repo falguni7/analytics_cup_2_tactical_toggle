@@ -12,8 +12,10 @@ from tactical_toggle.data.download import DATA_DIR, ensure_match
 FPS = 10
 CENTRE_BACKS = {"CB", "LCB", "RCB"}
 
+# Derived data is cached under data/cache/ (git-ignored, rebuilt when missing).
+CACHE_ROOT = DATA_DIR.parent / "cache"
 # Parsed tracking is cached here; bump the version when the parsed format changes.
-CACHE_DIR = DATA_DIR.parent / "cache" / "tracking"
+CACHE_DIR = CACHE_ROOT / "tracking"
 TRACKING_CACHE_VERSION = 1
 
 

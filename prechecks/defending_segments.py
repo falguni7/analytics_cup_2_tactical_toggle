@@ -28,6 +28,7 @@ import pandas as pd
 
 from tactical_toggle.data.download import PROJECT_ROOT, match_ids
 from tactical_toggle.data.load import load_meta, load_phases, starting_formation, teams
+from tactical_toggle.data.windows import spell_numbers
 
 OUT_DIR = PROJECT_ROOT / "reports" / "audit"
 DUAL_SYSTEM_TEAMS = ["CC Mariners", "Wellington P FC", "Macarthur FC", "Sydney FC"]
@@ -65,14 +66,8 @@ def defending_phases() -> pd.DataFrame:
 
 def defending_spells(phases: pd.DataFrame) -> pd.DataFrame:
     """Merge back-to-back phases in which the same team keeps defending."""
-    p = phases.sort_values(["match_id", "frame_start"])
-    prev = p.groupby("match_id").shift()
-    new_spell = (
-        (p["team_id"] != prev["team_id"])
-        | (p["period"] != prev["period"])
-        | (p["frame_start"] != prev["frame_end"])
-    )
-    p = p.assign(spell=new_spell.cumsum())
+    p = phases.sort_values(["match_id", "frame_start"], ignore_index=True)
+    p = p.assign(spell=spell_numbers(p))
     spells = p.groupby("spell").agg(
         match_id=("match_id", "first"), team_id=("team_id", "first"), team=("team", "first"),
         opponent=("opponent", "first"), formation=("formation", "first"), group=("group", "first"),
