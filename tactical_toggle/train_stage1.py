@@ -7,6 +7,15 @@
     checkpoint (lowest window-mean error of outfield players) is kept, chosen
     only once the curriculum has reached the full window.
   - At the end the best model is compared with the baselines on validation.
+  - Conditioning vector per window (`Conditioning`), added to our players:
+      --style    the team's hand-made style (21 numbers,
+                 tactical_toggle/data/style_features.py) from ONE other match of
+                 the team (else the other half of the same match), drawn anew
+                 for every window and epoch, z-scored with training statistics
+                 (saved in the checkpoint). Validation: one fixed draw (seed 0)
+                 of a training match of the team.
+      --context  minute, game state, home at the window's first frame
+                 (7 numbers, tactical_toggle/data/context.py).
 
   python -m tactical_toggle.train_stage1 [--epochs 40 --device cuda]
   python -m tactical_toggle.train_stage1 --smoke     (tiny CPU check)
@@ -23,10 +32,13 @@ import math
 import time
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import torch
 
 from tactical_toggle.baselines import baseline_preds, table
+from tactical_toggle.data import context as cx
+from tactical_toggle.data import style_features as sf
 from tactical_toggle.data.dataset import WindowDataset
 from tactical_toggle.data.download import PROJECT_ROOT
 from tactical_toggle.model.forecaster import Forecaster, stage1_loss
@@ -39,6 +51,69 @@ def tensors(ds: WindowDataset, device) -> dict[str, torch.Tensor]:
     t = {"pos": ds.pos, "detected": ds.det, "frame_mask": ds.fmask, "team": ds.team,
          "is_gk": ds.is_gk, "ball_z": ds.ball_z}
     return {k: v.to(device) for k, v in t.items()}
+
+
+class Conditioning:
+    """Builds the conditioning vector [style (21) | context (7)] of windows.
+
+    Style sources are one-match candidates (style_features.candidates) with the
+    training windows as source; training draws one per window and step."""
+
+    def __init__(self, ds_tr: WindowDataset, style: bool, context: bool, device, scaler=None):
+        self.style, self.context, self.device = style, context, device
+        self.dim = sf.N_STYLE * style + cx.N_CONTEXT * context
+        self.source = ds_tr.windows
+        self.scaler = scaler
+        if style and scaler is None:
+            # each distinct one-match vector once (a team with many matches would
+            # otherwise count every vector once per key that can draw it)
+            bank = sf.candidates(ds_tr.windows, ds_tr.windows)
+            u = np.unique(np.concatenate([np.concatenate(bank.raw), np.concatenate(bank.miss)], 1), axis=0)
+            self.scaler = sf.Scaler.fit(u[:, :-len(sf.BLOCKS)], u[:, -len(sf.BLOCKS):])
+
+    def bank(self, ds: WindowDataset) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Scaled candidates [keys, max candidates, 21], counts [keys], key per window [n]."""
+        b = sf.candidates(ds.windows, self.source)
+        cmax = max(len(r) for r in b.raw)
+        cand = np.zeros((len(b.keys), cmax, sf.N_STYLE), np.float32)
+        for k, (r, m) in enumerate(zip(b.raw, b.miss)):
+            cand[k, :len(r)] = self.scaler(r, m)
+        t = lambda x: torch.as_tensor(x, device=self.device)
+        return t(cand), t(np.array([len(r) for r in b.raw])), t(b.key_of)
+
+    def data(self, ds: WindowDataset, seed: int = 0) -> dict:
+        """Tensors to merge into a dataset's dict: 'cond' with a fixed style draw
+        (seed), plus 'style_key' (for training draws) and 'context'."""
+        parts, out = [], {}
+        if self.style:
+            cand, count, key = self.bank(ds)
+            self._cand, self._count = cand, count
+            g = torch.Generator().manual_seed(seed)
+            pick = (torch.rand(len(count), generator=g) * count.cpu()).long().to(self.device)
+            parts.append(cand[key, pick[key]])
+            out["style_key"] = key
+        if self.context:
+            ctx = torch.as_tensor(cx.context(ds.windows), device=self.device)
+            parts.append(ctx)
+            out["context"] = ctx
+        out["cond"] = torch.cat(parts, dim=1)
+        return out
+
+    def draw(self, batch: dict, gen: torch.Generator) -> torch.Tensor:
+        """Training: a fresh one-match style per window, plus its context.
+        Uses the bank of the last `data` call (call it on the training set last)."""
+        parts = []
+        if self.style:
+            k = batch["style_key"]
+            c = (torch.rand(len(k), generator=gen) * self._count[k].cpu()).long().to(self.device)
+            parts.append(self._cand[k, c])
+        if self.context:
+            parts.append(batch["context"])
+        return torch.cat(parts, dim=1)
+
+    def state(self) -> dict:
+        return {"style": self.style, "context": self.context,
+                "scaler": self.scaler.state() if self.scaler else None}
 
 
 def take(data: dict, idx: torch.Tensor) -> dict:
@@ -56,10 +131,13 @@ def mirror(batch: dict, gen: torch.Generator) -> dict:
 
 @torch.no_grad()
 def rollout(model: Forecaster, data: dict, batch: int = 256) -> torch.Tensor:
+    """Full rollout of every window in data (data["cond"] used if present)."""
     model.eval()
     n = data["pos"].shape[0]
-    out = [model(take(data, torch.arange(i, min(i + batch, n), device=data["pos"].device))).cpu()
-           for i in range(0, n, batch)]
+    out = []
+    for i in range(0, n, batch):
+        idx = torch.arange(i, min(i + batch, n), device=data["pos"].device)
+        out.append(model(take(data, idx)).cpu())
     return torch.cat(out)
 
 
@@ -92,6 +170,8 @@ def main(argv=None):
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--name", default=None)
+    p.add_argument("--style", action="store_true", help="hand-made style vector from one other match of the team")
+    p.add_argument("--context", action="store_true", help="minute, game state and home at the first frame")
     p.add_argument("--smoke", action="store_true", help="tiny model, 256 windows, 2 epochs, CPU")
     a = p.parse_args(argv)
     if a.smoke:
@@ -117,7 +197,13 @@ def main(argv=None):
     tr, va = tensors(ds_tr, a.device), tensors(ds_va, a.device)
     print(f"train {len(ds_tr):,} / val {len(ds_va):,} windows on {a.device}", flush=True)
 
-    model = Forecaster(a.d, a.blocks, a.heads, a.dropout).to(a.device)
+    cond = None
+    if a.style or a.context:
+        cond = Conditioning(ds_tr, a.style, a.context, a.device)
+        va.update(cond.data(ds_va))
+        tr.update(cond.data(ds_tr))          # last: draws use the training bank
+        print(f"conditioning: style={a.style} context={a.context}, {cond.dim} numbers", flush=True)
+    model = Forecaster(a.d, a.blocks, a.heads, a.dropout, cond_dim=cond.dim if cond else 0).to(a.device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"model: {n_params:,} parameters", flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=a.wd)
@@ -133,8 +219,11 @@ def main(argv=None):
         model.train()
         t0, tot, parts = time.time(), 0.0, {}
         perm = torch.randperm(len(ds_tr), generator=gen)
-        for i in range(0, len(perm), a.batch):
-            batch = take(tr, perm[i:i + a.batch].to(a.device))
+        batches = [perm[i:i + a.batch] for i in range(0, len(perm), a.batch)]
+        for b in batches[:steps_per_epoch]:
+            batch = take(tr, b.to(a.device))
+            if cond is not None:
+                batch["cond"] = cond.draw(batch, gen)
             if not a.no_mirror:
                 batch = mirror(batch, gen)
             pred = model(batch, horizon=H)
@@ -161,7 +250,7 @@ def main(argv=None):
             if s["val_mean"] < best:
                 best, bad = s["val_mean"], 0
                 torch.save({"model": model.state_dict(), "config": model.config, "epoch": epoch,
-                            "args": vars(a)}, out / "best.pt")
+                            "args": vars(a), "cond": cond and cond.state()}, out / "best.pt")
             else:
                 bad += 1
                 if bad >= a.patience:
@@ -175,7 +264,7 @@ def main(argv=None):
 
     if not (out / "best.pt").exists():
         torch.save({"model": model.state_dict(), "config": model.config, "epoch": epoch,
-                    "args": vars(a)}, out / "best.pt")
+                    "args": vars(a), "cond": cond and cond.state()}, out / "best.pt")
     ck = torch.load(out / "best.pt", map_location=a.device)
     model.load_state_dict(ck["model"])
     preds = {**baseline_preds(ds_va), "forecaster": rollout(model, va)}

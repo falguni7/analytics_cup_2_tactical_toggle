@@ -6,7 +6,10 @@ be rebuilt; the written ID lists are a convenience and a record, kept under the
 git-ignored data/ folder.
 
   stage 1      forecaster, back four only:
-               train = pool A (minus the validation matches) + pool B
+               train = pool A (minus the validation matches) + pool B + pool C
+                       (pool C = the dual-system teams' back four, test teams
+                       included: the toggle always knows a team's back four;
+                       only their back three, pool D, is held out)
                val   = both sides of the whole pool A matches in STAGE1_VAL_MATCHES
   stage 2 / 3  translator, one fold per test team:
                train = pools C (back-four input) and D (back-three targets) of the
@@ -37,7 +40,7 @@ def stage1_split(cat: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
     cat = load_windows() if cat is None else cat
     val = cat["match_id"].isin(STAGE1_VAL_MATCHES)
     assert set(cat.loc[val, "pool"]) == {"A"}, "stage 1 validation matches must be pool A"
-    train = cat["pool"].isin(["A", "B"]) & ~val
+    train = cat["pool"].isin(["A", "B", "C"]) & ~val
     return {"train": cat[train], "val": cat[val]}
 
 
