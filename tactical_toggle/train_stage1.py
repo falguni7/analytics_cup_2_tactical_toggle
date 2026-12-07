@@ -16,8 +16,17 @@
                  of a training match of the team.
       --context  minute, game state, home at the window's first frame
                  (7 numbers, tactical_toggle/data/context.py).
+      --system   system token, 1 number at the end: 0 = back four, 1 = back
+                 three (pool D). With it, the style source is always the
+                 team's back-four matches, so a back-three window gets the
+                 team's back-four style.
+  - --split joint_<fold> (PLAN.md, data split for the joint design): trains on
+    back four and back three together at their natural proportions, and
+    validates on both sides of the validation match (val_b4, val_b3); the best
+    checkpoint has the lowest equal-weighted mean of the two.
 
   python -m tactical_toggle.train_stage1 [--epochs 40 --device cuda]
+  python -m tactical_toggle.train_stage1 --split joint_sydney --style --context --system
   python -m tactical_toggle.train_stage1 --smoke     (tiny CPU check)
 
 Runs go to runs/stage1/<name>/ (git-ignored): args.json, log.csv, best.pt,
@@ -40,6 +49,7 @@ from tactical_toggle.baselines import baseline_preds, table
 from tactical_toggle.data import context as cx
 from tactical_toggle.data import style_features as sf
 from tactical_toggle.data.dataset import WindowDataset
+from tactical_toggle.data.splits import BACK_THREE_POOLS
 from tactical_toggle.data.download import PROJECT_ROOT
 from tactical_toggle.model.forecaster import Forecaster, stage1_loss
 
@@ -53,21 +63,28 @@ def tensors(ds: WindowDataset, device) -> dict[str, torch.Tensor]:
     return {k: v.to(device) for k, v in t.items()}
 
 
+def system_of(windows: pd.DataFrame) -> np.ndarray:
+    """System token per window: 1 = back three (pool D), 0 = back four."""
+    return windows["pool"].isin(BACK_THREE_POOLS).to_numpy(np.float32)
+
+
 class Conditioning:
-    """Builds the conditioning vector [style (21) | context (7)] of windows.
+    """Builds the conditioning vector [style (21) | context (7) | system (1)] of windows.
 
     Style sources are one-match candidates (style_features.candidates) with the
-    training windows as source; training draws one per window and step."""
+    training back-four windows as source; training draws one per window and step."""
 
-    def __init__(self, ds_tr: WindowDataset, style: bool, context: bool, device, scaler=None):
-        self.style, self.context, self.device = style, context, device
-        self.dim = sf.N_STYLE * style + cx.N_CONTEXT * context
-        self.source = ds_tr.windows
+    def __init__(self, ds_tr: WindowDataset, style: bool, context: bool, device, scaler=None,
+                 system: bool = False):
+        self.style, self.context, self.system, self.device = style, context, system, device
+        self.dim = sf.N_STYLE * style + cx.N_CONTEXT * context + system
+        w = ds_tr.windows
+        self.source = w[system_of(w) == 0]                  # style always from back-four matches
         self.scaler = scaler
         if style and scaler is None:
             # each distinct one-match vector once (a team with many matches would
             # otherwise count every vector once per key that can draw it)
-            bank = sf.candidates(ds_tr.windows, ds_tr.windows)
+            bank = sf.candidates(self.source, self.source)
             u = np.unique(np.concatenate([np.concatenate(bank.raw), np.concatenate(bank.miss)], 1), axis=0)
             self.scaler = sf.Scaler.fit(u[:, :-len(sf.BLOCKS)], u[:, -len(sf.BLOCKS):])
 
@@ -81,9 +98,10 @@ class Conditioning:
         t = lambda x: torch.as_tensor(x, device=self.device)
         return t(cand), t(np.array([len(r) for r in b.raw])), t(b.key_of)
 
-    def data(self, ds: WindowDataset, seed: int = 0) -> dict:
+    def data(self, ds: WindowDataset, seed: int = 0, system: float | None = None) -> dict:
         """Tensors to merge into a dataset's dict: 'cond' with a fixed style draw
-        (seed), plus 'style_key' (for training draws) and 'context'."""
+        (seed), plus 'style_key' (for training draws), 'context' and 'system'
+        (the real one, or `system` for every window: the toggle)."""
         parts, out = [], {}
         if self.style:
             cand, count, key = self.bank(ds)
@@ -96,6 +114,10 @@ class Conditioning:
             ctx = torch.as_tensor(cx.context(ds.windows), device=self.device)
             parts.append(ctx)
             out["context"] = ctx
+        if self.system:
+            sys_ = system_of(ds.windows) if system is None else np.full(len(ds), system, np.float32)
+            out["system"] = torch.as_tensor(sys_, device=self.device)[:, None]
+            parts.append(out["system"])
         out["cond"] = torch.cat(parts, dim=1)
         return out
 
@@ -109,10 +131,12 @@ class Conditioning:
             parts.append(self._cand[k, c])
         if self.context:
             parts.append(batch["context"])
+        if self.system:
+            parts.append(batch["system"])
         return torch.cat(parts, dim=1)
 
     def state(self) -> dict:
-        return {"style": self.style, "context": self.context,
+        return {"style": self.style, "context": self.context, "system": self.system,
                 "scaler": self.scaler.state() if self.scaler else None}
 
 
@@ -172,6 +196,8 @@ def main(argv=None):
     p.add_argument("--name", default=None)
     p.add_argument("--style", action="store_true", help="hand-made style vector from one other match of the team")
     p.add_argument("--context", action="store_true", help="minute, game state and home at the first frame")
+    p.add_argument("--system", action="store_true", help="system token: 0 back four, 1 back three")
+    p.add_argument("--split", default="stage1", help="stage1, or joint_<fold> (back four + back three)")
     p.add_argument("--smoke", action="store_true", help="tiny model, 256 windows, 2 epochs, CPU")
     a = p.parse_args(argv)
     if a.smoke:
@@ -187,22 +213,35 @@ def main(argv=None):
     curriculum = [int(x) for x in a.curriculum.split(",")]
     full = curriculum[-1]
 
-    ds_tr, ds_va = (WindowDataset.from_split("stage1", part) for part in ("train", "val"))
+    joint = a.split.startswith("joint")
+    if joint and not a.system:
+        print("note: joint split without --system (no system token)", flush=True)
+    ds_tr = WindowDataset.from_split(a.split, "train")
+    vsets = {p: WindowDataset.from_split(a.split, p) for p in (("val_b4", "val_b3") if joint else ("val",))}
     if a.limit:
-        ds_tr.windows = ds_tr.windows.iloc[:a.limit]
-        ds_va.windows = ds_va.windows.iloc[:a.limit]
-        for ds in (ds_tr, ds_va):
+        for ds in (ds_tr, *vsets.values()):
+            if a.smoke and joint and ds is ds_tr:    # keep both systems in the smoke set
+                keep = np.r_[np.flatnonzero(system_of(ds.windows) == 0)[:a.limit // 2],
+                             np.flatnonzero(system_of(ds.windows) == 1)[:a.limit // 2]]
+            else:
+                keep = np.arange(min(a.limit, len(ds)))
+            ds.windows = ds.windows.iloc[keep].reset_index(drop=True)
             for attr in ("pos", "ball_z", "det", "fmask", "team", "is_gk", "pid", "pitch"):
-                setattr(ds, attr, getattr(ds, attr)[:a.limit])
-    tr, va = tensors(ds_tr, a.device), tensors(ds_va, a.device)
-    print(f"train {len(ds_tr):,} / val {len(ds_va):,} windows on {a.device}", flush=True)
+                setattr(ds, attr, getattr(ds, attr)[keep])
+    tr = tensors(ds_tr, a.device)
+    vas = {p: tensors(ds, a.device) for p, ds in vsets.items()}
+    n3 = int(system_of(ds_tr.windows).sum())
+    print(f"split {a.split}: train {len(ds_tr):,} windows ({n3:,} back three, {n3 / len(ds_tr):.1%}); "
+          + ", ".join(f"{p} {len(ds):,}" for p, ds in vsets.items()) + f" on {a.device}", flush=True)
 
     cond = None
-    if a.style or a.context:
-        cond = Conditioning(ds_tr, a.style, a.context, a.device)
-        va.update(cond.data(ds_va))
+    if a.style or a.context or a.system:
+        cond = Conditioning(ds_tr, a.style, a.context, a.device, system=a.system)
+        for part, ds in vsets.items():
+            vas[part].update(cond.data(ds))
         tr.update(cond.data(ds_tr))          # last: draws use the training bank
-        print(f"conditioning: style={a.style} context={a.context}, {cond.dim} numbers", flush=True)
+        print(f"conditioning: style={a.style} context={a.context} system={a.system}, {cond.dim} numbers",
+              flush=True)
     model = Forecaster(a.d, a.blocks, a.heads, a.dropout, cond_dim=cond.dim if cond else 0).to(a.device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"model: {n_params:,} parameters", flush=True)
@@ -237,8 +276,12 @@ def main(argv=None):
             for k, v in comp.items():
                 parts[k] = parts.get(k, 0.0) + v
         nb = steps_per_epoch
-        pred_va = rollout(model, va)
-        s = summary(table(ds_va, {"model": pred_va}), "model")
+        s = {}
+        for part, ds in vsets.items():
+            sp = summary(table(ds, {"model": rollout(model, vas[part])}), "model")
+            s.update(sp if part == "val" else {f"{part}_{k[4:]}": v for k, v in sp.items()})
+        if joint:                             # equal weight to both systems
+            s["val_mean"] = (s["val_b4_mean"] + s["val_b3_mean"]) / 2
         row = {"epoch": epoch, "horizon": H, "train_loss": tot / nb,
                **{f"train_{k}": v / nb for k, v in parts.items()}, **s,
                "lr": sched.get_last_lr()[0], "seconds": time.time() - t0}
@@ -267,12 +310,14 @@ def main(argv=None):
                     "args": vars(a), "cond": cond and cond.state()}, out / "best.pt")
     ck = torch.load(out / "best.pt", map_location=a.device)
     model.load_state_dict(ck["model"])
-    preds = {**baseline_preds(ds_va), "forecaster": rollout(model, va)}
-    tab = table(ds_va, preds)
-    tab.to_csv(out / "val_table.csv", index=False)
     pd.set_option("display.width", 200)
-    print(f"\nbest epoch {ck['epoch']}, stage 1 validation ({len(ds_va):,} windows):")
-    print(tab.round(2).to_string(index=False))
+    tabs = []
+    for part, ds in vsets.items():
+        tab = table(ds, {**baseline_preds(ds), "forecaster": rollout(model, vas[part])})
+        tabs.append(tab.assign(part=part))
+        print(f"\nbest epoch {ck['epoch']}, {a.split} {part} ({len(ds):,} windows):")
+        print(tab.round(2).to_string(index=False))
+    pd.concat(tabs).to_csv(out / "val_table.csv", index=False)
 
 
 if __name__ == "__main__":

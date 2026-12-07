@@ -16,6 +16,13 @@ git-ignored data/ folder.
                        dual-system teams that are neither the test team nor Macarthur
                val   = Macarthur (C and D), the same in every fold
                test  = the test team (C and D)
+  joint        stage 1 on both systems (decided 2026-12-07), one fold per test
+               team, whole matches:
+               val   = JOINT_VAL_MATCH (Melbourne City back four v Macarthur
+                       back three), parts val_b4 / val_b3
+               test  = the fold's back-three matches (both sides), test_b4 / test_b3
+               train = every other match, both sides (Wellington 1899585, pool
+                       "excluded", left out); back four = pools A B C, back three = D
 
   python -m tactical_toggle.data.splits
 """
@@ -34,6 +41,11 @@ SPLITS_DIR = CACHE_ROOT.parent / "splits"
 STAGE1_VAL_MATCHES = (2007448, 2016236)   # Brisbane v Perth, Adelaide v Western United
 STAGE2_VAL_TEAM = 1804                    # Macarthur FC
 TEST_TEAMS = {870: "mariners", 867: "wellington", 869: "sydney"}
+
+JOINT_VAL_MATCH = 2006229                 # Melbourne City (back four) v Macarthur (back three)
+JOINT_TEST_MATCHES = {"sydney": (2013725,), "mariners": (1953632, 2007721, 2010085),
+                      "wellington": (1927964,)}
+BACK_THREE_POOLS = ("D",)
 
 
 def stage1_split(cat: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
@@ -58,11 +70,27 @@ def stage2_fold(test_team: int, cat: pd.DataFrame | None = None) -> dict[str, pd
             for part, mask in parts.items() for pool in ("C", "D")}
 
 
+def joint_split(fold: str, cat: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
+    """Joint back four + back three split for one fold ('sydney', ...)."""
+    cat = load_windows() if cat is None else cat
+    cat = cat[cat["pool"] != "excluded"]
+    test = cat["match_id"].isin(JOINT_TEST_MATCHES[fold])
+    val = cat["match_id"] == JOINT_VAL_MATCH
+    b3 = cat["pool"].isin(BACK_THREE_POOLS)
+    assert not (test & val).any()
+    assert set(cat.loc[val & b3, "team_id"]) == {STAGE2_VAL_TEAM}, "validation back three must be Macarthur"
+    return {"train": cat[~test & ~val],
+            "val_b4": cat[val & ~b3], "val_b3": cat[val & b3],
+            "test_b4": cat[test & ~b3], "test_b3": cat[test & b3]}
+
+
 def all_splits(cat: pd.DataFrame | None = None) -> dict[str, dict[str, pd.DataFrame]]:
     cat = load_windows() if cat is None else cat
     out = {"stage1": stage1_split(cat)}
     for team, name in TEST_TEAMS.items():
         out[f"stage2_{name}"] = stage2_fold(team, cat)
+    for fold in JOINT_TEST_MATCHES:
+        out[f"joint_{fold}"] = joint_split(fold, cat)
     return out
 
 
@@ -77,7 +105,7 @@ def write_splits() -> dict[str, dict[str, pd.DataFrame]]:
 
 
 def load_split(name: str) -> dict[str, list[str]]:
-    """Window ID lists of one split ('stage1', 'stage2_mariners', ...), written if missing."""
+    """Window ID lists of one split ('stage1', 'stage2_mariners', 'joint_sydney', ...), written if missing."""
     path = SPLITS_DIR / f"{name}.json"
     if not path.exists():
         write_splits()
