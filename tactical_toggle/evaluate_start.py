@@ -109,14 +109,15 @@ def load_start_model(run: Path, device) -> tuple[StartFlow, dict]:
     return m.eval(), ck
 
 
-def sample_metres(model, ds, cond, device, n, steps, system=None, seed=0, batch=64) -> np.ndarray:
-    """n samples per start [B, n, 11, 2] in metres; system overrides the token if given."""
+def sample_metres(model, ds, cond, device, n, steps, system=None, seed=0, batch=64, guidance=1.0) -> np.ndarray:
+    """n samples per start [B, n, 11, 2] in metres; system overrides the token if given;
+    guidance = classifier-free guidance strength on the token (start_flow.StartFlow.sample)."""
     data = {**ds.features(device), **cond.data(ds, system=system)}
     gen = torch.Generator().manual_seed(seed)
     out = []
     for i in range(0, len(ds), batch):
         b = {k: v[i:i + batch] for k, v in data.items()}
-        out.append(model.sample(b, n, steps, gen).cpu())
+        out.append(model.sample(b, n, steps, gen, guidance).cpu())
     return (torch.cat(out) * SCALE).numpy()
 
 
@@ -126,10 +127,11 @@ def main(argv=None):
     ap.add_argument("--part", default="val", choices=["val", "test"])
     ap.add_argument("--n", type=int, default=50, help="samples per start")
     ap.add_argument("--steps", type=int, default=20)
+    ap.add_argument("--guidance", type=float, default=1.0, help="guidance strength on the token (models trained with --hide-token)")
     ap.add_argument("--limit", type=int, default=None, help="first N starts per side (debug)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = ap.parse_args(argv)
-    out = OUT_DIR / a.run.name / a.part
+    out = OUT_DIR / a.run.name / (a.part + (f"_w{a.guidance:g}" if a.guidance != 1.0 else ""))
     out.mkdir(parents=True, exist_ok=True)
     pd.set_option("display.width", 200)
 
@@ -153,7 +155,7 @@ def main(argv=None):
             ds = ds.subset(np.arange(len(ds)) < a.limit)
         real = ds.pos[:, 0, :11].numpy()
         L = ds.pitch[:, 0].numpy()
-        s_real = sample_metres(model, ds, cond, a.device, a.n, a.steps)
+        s_real = sample_metres(model, ds, cond, a.device, a.n, a.steps, guidance=a.guidance)
         ref = nearest_reference(train, ds, a.n)
         for name, s in (("start model", s_real), ("nearest situations", ref)):
             sc = sample_scores(s, real)
@@ -165,7 +167,7 @@ def main(argv=None):
                 for k in np.unique(cat):
                     tabD.append({"side": side, "category": k, "starts": int((cat == k).sum()),
                                  **sc[cat == k][["sample error", "energy score"]].mean().to_dict()})
-        s_flip = sample_metres(model, ds, cond, a.device, a.n, a.steps, system=1.0 - real_tok)
+        s_flip = sample_metres(model, ds, cond, a.device, a.n, a.steps, system=1.0 - real_tok, guidance=a.guidance)
         for name, shapes in (("real", real), (f"token {int(real_tok)} (real)", s_real.reshape(-1, 11, 2)),
                              (f"token {int(1 - real_tok)} (flipped)", s_flip.reshape(-1, 11, 2))):
             Ls = L if name == "real" else np.repeat(L, a.n)

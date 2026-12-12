@@ -7,6 +7,17 @@
     from the team's back-four matches, a fresh one-match draw per sample and
     step; plus the start type and loss location (`extra`).
   - y-mirror augmentation.
+  - `--b3-share 0.5`: every batch draws this share from back-three starts
+    (balanced batches; default: natural share, about 11%). An epoch keeps
+    the same number of steps.
+  - `--hide-token 0.2`: classifier-free guidance; the system token is hidden
+    for this share of samples so the model also learns the start without the
+    system (start_flow.py). Sample with `guidance` w > 1 afterwards
+    (evaluate_start.py --guidance).
+  - At every sampled evaluation the toggle gap is logged (not used for
+    selection): token 1 minus token 0, mean back-five width and deep-line
+    width of the samples, per side of the validation match, at w = 1 and at
+    `--eval-guidance` (guidance models only).
   - Validation every epoch: the flow-matching loss with fixed noise, per side
     of the validation match. Every `--sample-every` epochs: N samples per
     start and the energy score (evaluate_start.py) per side; the best
@@ -36,6 +47,7 @@ from tactical_toggle.data.download import PROJECT_ROOT
 from tactical_toggle.data.start_dataset import N_EXTRA, SCALE, StartDataset, mirror_features
 from tactical_toggle.evaluate_start import sample_scores
 from tactical_toggle.model.start_flow import StartFlow
+from tactical_toggle.shape import shape_measures
 from tactical_toggle.train_stage1 import Conditioning, system_of, take
 
 RUNS_DIR = PROJECT_ROOT / "runs" / "start"
@@ -61,6 +73,9 @@ def main(argv=None):
     p.add_argument("--patience", type=int, default=12, help="sampled evaluations without improvement")
     p.add_argument("--exclude-set-piece", action="store_true")
     p.add_argument("--no-mirror", action="store_true")
+    p.add_argument("--b3-share", type=float, default=None, help="share of back-three starts per batch (default: natural)")
+    p.add_argument("--hide-token", type=float, default=0.0, help="share of samples with the system token hidden (guidance)")
+    p.add_argument("--eval-guidance", type=float, default=2.0, help="guidance strength for the logged toggle gap")
     p.add_argument("--time-budget", type=float, default=None, help="hours")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--seed", type=int, default=0)
@@ -97,7 +112,10 @@ def main(argv=None):
     cond = Conditioning(train, True, True, a.device, system=True)
     vdata = {k: {**v.features(a.device), **cond.data(v)} for k, v in vals.items()}
     tr = {**train.features(a.device), **cond.data(train)}          # last: draws use the training bank
-    model = StartFlow(cond.dim, N_EXTRA, a.d, a.blocks, a.ctx_blocks, a.heads, a.ffn, a.dropout).to(a.device)
+    model = StartFlow(cond.dim, N_EXTRA, a.d, a.blocks, a.ctx_blocks, a.heads, a.ffn, a.dropout,
+                      guidance=a.hide_token > 0).to(a.device)
+    b3_idx = torch.as_tensor(np.flatnonzero(system_of(train.windows) == 1))
+    b4_idx = torch.as_tensor(np.flatnonzero(system_of(train.windows) == 0))
     print(f"model: {sum(x.numel() for x in model.parameters()):,} parameters", flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=a.wd)
     steps_per_epoch = math.ceil(len(train) / a.batch)
@@ -125,17 +143,44 @@ def main(argv=None):
         sc = sample_scores((s * SCALE).numpy(), (d["target"].cpu() * SCALE).numpy(), pairs=50)
         return sc.mean().to_dict()
 
+    @torch.no_grad()
+    def toggle_gap(d: dict, w: float, n: int = 8) -> dict:
+        """Token 1 minus token 0: mean back-five width and deep-line width of n samples per start (m)."""
+        model.eval()
+        res = {}
+        for tok in (0.0, 1.0):
+            dt = {**d, "cond": d["cond"].clone()}
+            dt["cond"][:, -1] = tok                     # flip the token only (no cond.data: keeps the style bank)
+            g = torch.Generator().manual_seed(99)
+            s = torch.cat([model.sample({k: v[i:i + 64] for k, v in dt.items()}, n, a.steps, g, w).cpu()
+                           for i in range(0, len(dt["target"]), 64)])
+            m = shape_measures((s * SCALE).numpy(), 105.0)
+            res[tok] = {k: float(m[k].mean()) for k in ("back-five width", "deep-line width")}
+        return {"b5w": res[1.0]["back-five width"] - res[0.0]["back-five width"],
+                "dlw": res[1.0]["deep-line width"] - res[0.0]["deep-line width"]}
+
+    def batches():
+        """Index batches for one epoch: natural share, or `--b3-share` from back-three starts."""
+        if a.b3_share is None:
+            return torch.randperm(len(train), generator=gen).split(a.batch)
+        n3 = max(1, round(a.batch * a.b3_share))
+        out = []
+        for _ in range(steps_per_epoch):
+            i3 = b3_idx[torch.randint(len(b3_idx), (n3,), generator=gen)]
+            i4 = b4_idx[torch.randint(len(b4_idx), (a.batch - n3,), generator=gen)]
+            out.append(torch.cat([i3, i4]))
+        return out
+
     log, best, bad, start = [], math.inf, 0, time.time()
     for epoch in range(a.epochs):
         model.train()
         t0, tot = time.time(), 0.0
-        perm = torch.randperm(len(train), generator=gen)
-        for idx in perm.split(a.batch):
+        for idx in batches():
             b = take(tr, idx.to(a.device))
             b["cond"] = cond.draw(b, gen)
             if not a.no_mirror:
                 b = mirror_features(b, torch.rand(len(idx), generator=gen) < 0.5)
-            loss = model.loss(b, gen)
+            loss = model.loss(b, gen, p_hide=a.hide_token)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -149,6 +194,9 @@ def main(argv=None):
             for k, d in vdata.items():
                 row.update({f"val_{k}_{m.replace(' ', '_').replace('-', '_')}": v for m, v in val_sampled(d).items()})
             row["val_es"] = (row["val_b4_energy_score"] + row["val_b3_energy_score"]) / 2
+            for w in ([1.0, a.eval_guidance] if model.guidance else [1.0]):
+                for k, d in vdata.items():
+                    row.update({f"val_{k}_gap_w{w:g}_{m}": v for m, v in toggle_gap(d, w).items()})
         row.update(lr=sched.get_last_lr()[0], seconds=time.time() - t0)
         log.append(row)
         pd.DataFrame(log).to_csv(out / "log.csv", index=False)
