@@ -11,14 +11,16 @@
   - `--b3-share 0.5`: every batch draws this share from back-three starts
     (balanced batches; default: natural share, about 11%). An epoch keeps
     the same number of steps.
-  - `--hide-token 0.2`: classifier-free guidance; the system token is hidden
-    for this share of samples so the model also learns the start without the
-    system (start_flow.py). Sample with `guidance` w > 1 afterwards
-    (evaluate_start.py --guidance).
+  - `--templates`: formation templates (tactical_toggle/templates.py). Every
+    player gets his home in his named formation's template (data/formations.py);
+    the model learns the displacement from it. Training pairs homes and players
+    by matching settled positions to the slots (templates.matched_homes);
+    sampling uses the template's homes in slot order.
   - At every sampled evaluation the toggle gap is logged (not used for
-    selection): token 1 minus token 0, mean back-five width and deep-line
-    width of the samples, per side of the validation match, at w = 1 and at
-    `--eval-guidance` (guidance models only).
+    selection): toggled minus real, mean back-five width and deep-line width
+    of the samples, per side of the validation match. Toggled = the other
+    system token, and with --templates also the other system's template
+    (`--toggle-to-b3` for back-four sides, `--toggle-to-b4` for back-three sides).
   - Validation every epoch: the flow-matching loss with fixed noise, per side
     of the validation match. Every `--sample-every` epochs: N samples per
     start and the energy score (evaluate_start.py) per side; the best
@@ -47,7 +49,9 @@ import torch
 from tactical_toggle.data.download import PROJECT_ROOT
 from tactical_toggle.data.start_dataset import N_EXTRA, SCALE, StartDataset, mirror_features
 from tactical_toggle.evaluate_start import sample_scores
+from tactical_toggle.data.formations import formation_of
 from tactical_toggle.model.start_flow import StartFlow
+from tactical_toggle.templates import load_templates, matched_homes, template_homes
 from tactical_toggle.shape import shape_measures
 from tactical_toggle.train_stage1 import Conditioning, system_of, take
 
@@ -76,8 +80,9 @@ def main(argv=None):
     p.add_argument("--no-mirror", action="store_true")
     p.add_argument("--no-style", action="store_true", help="condition on context and system only")
     p.add_argument("--b3-share", type=float, default=None, help="share of back-three starts per batch (default: natural)")
-    p.add_argument("--hide-token", type=float, default=0.0, help="share of samples with the system token hidden (guidance)")
-    p.add_argument("--eval-guidance", type=float, default=2.0, help="guidance strength for the logged toggle gap")
+    p.add_argument("--templates", action="store_true", help="learn displacements from formation templates")
+    p.add_argument("--toggle-to-b3", default="3-4-3", help="template for toggling back-four sides (logged gap)")
+    p.add_argument("--toggle-to-b4", default="4-4-2", help="template for toggling back-three sides (logged gap)")
     p.add_argument("--time-budget", type=float, default=None, help="hours")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--seed", type=int, default=0)
@@ -114,8 +119,20 @@ def main(argv=None):
     cond = Conditioning(train, not a.no_style, True, a.device, system=True)
     vdata = {k: {**v.features(a.device), **cond.data(v)} for k, v in vals.items()}
     tr = {**train.features(a.device), **cond.data(train)}          # last: draws use the training bank
+    if a.templates:
+        tpl = load_templates(a.fold)
+        t = lambda x: torch.as_tensor(x / SCALE, device=a.device)
+        tr["home"] = t(matched_homes(train, formation_of(train.windows), tpl))
+        for k, v in vals.items():
+            f = formation_of(v.windows)
+            vdata[k]["home"] = t(matched_homes(v, f, tpl))          # aligned with the players: validation loss
+            vdata[k]["home_template"] = t(template_homes(f, tpl))   # slot order: sampling
+            other = a.toggle_to_b3 if k == "b4" else a.toggle_to_b4
+            vdata[k]["home_toggled"] = t(template_homes([other] * len(v), tpl))
+        print(f"templates: {', '.join(sorted(tpl))}; toggle back four -> {a.toggle_to_b3}, back three -> "
+              f"{a.toggle_to_b4}", flush=True)
     model = StartFlow(cond.dim, N_EXTRA, a.d, a.blocks, a.ctx_blocks, a.heads, a.ffn, a.dropout,
-                      guidance=a.hide_token > 0).to(a.device)
+                      homes=a.templates).to(a.device)
     b3_idx = torch.as_tensor(np.flatnonzero(system_of(train.windows) == 1))
     b4_idx = torch.as_tensor(np.flatnonzero(system_of(train.windows) == 0))
     print(f"model: {sum(x.numel() for x in model.parameters()):,} parameters", flush=True)
@@ -136,30 +153,40 @@ def main(argv=None):
                 n += len(b["target"])
         return tot / n
 
+    def for_sampling(d: dict, toggled: bool = False) -> dict:
+        """The batch to sample from: template homes (real or toggled formation), token flipped if toggled."""
+        d = dict(d)
+        if toggled:
+            d["cond"] = d["cond"].clone()
+            d["cond"][:, -1] = 1.0 - d["cond"][:, -1]   # flip the token only (no cond.data: keeps the style bank)
+        if a.templates:
+            d["home"] = d["home_toggled" if toggled else "home_template"]
+        return d
+
     @torch.no_grad()
     def val_sampled(d: dict) -> dict:
         model.eval()
         g = torch.Generator().manual_seed(4321)
+        d = for_sampling(d)
         s = torch.cat([model.sample({k: v[i:i + 64] for k, v in d.items()}, a.n_samples, a.steps, g).cpu()
                        for i in range(0, len(d["target"]), 64)])
         sc = sample_scores((s * SCALE).numpy(), (d["target"].cpu() * SCALE).numpy(), pairs=50)
         return sc.mean().to_dict()
 
     @torch.no_grad()
-    def toggle_gap(d: dict, w: float, n: int = 8) -> dict:
-        """Token 1 minus token 0: mean back-five width and deep-line width of n samples per start (m)."""
+    def toggle_gap(d: dict, n: int = 8) -> dict:
+        """Toggled minus real: mean back-five width and deep-line width of n samples per start (m)."""
         model.eval()
         res = {}
-        for tok in (0.0, 1.0):
-            dt = {**d, "cond": d["cond"].clone()}
-            dt["cond"][:, -1] = tok                     # flip the token only (no cond.data: keeps the style bank)
+        for toggled in (False, True):
+            dt = for_sampling(d, toggled)
             g = torch.Generator().manual_seed(99)
-            s = torch.cat([model.sample({k: v[i:i + 64] for k, v in dt.items()}, n, a.steps, g, w).cpu()
+            s = torch.cat([model.sample({k: v[i:i + 64] for k, v in dt.items()}, n, a.steps, g).cpu()
                            for i in range(0, len(dt["target"]), 64)])
             m = shape_measures((s * SCALE).numpy(), 105.0)
-            res[tok] = {k: float(m[k].mean()) for k in ("back-five width", "deep-line width")}
-        return {"b5w": res[1.0]["back-five width"] - res[0.0]["back-five width"],
-                "dlw": res[1.0]["deep-line width"] - res[0.0]["deep-line width"]}
+            res[toggled] = {k: float(m[k].mean()) for k in ("back-five width", "deep-line width")}
+        return {"b5w": res[True]["back-five width"] - res[False]["back-five width"],
+                "dlw": res[True]["deep-line width"] - res[False]["deep-line width"]}
 
     def batches():
         """Index batches for one epoch: natural share, or `--b3-share` from back-three starts."""
@@ -182,7 +209,7 @@ def main(argv=None):
             b["cond"] = cond.draw(b, gen)
             if not a.no_mirror:
                 b = mirror_features(b, torch.rand(len(idx), generator=gen) < 0.5)
-            loss = model.loss(b, gen, p_hide=a.hide_token)
+            loss = model.loss(b, gen)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -196,9 +223,8 @@ def main(argv=None):
             for k, d in vdata.items():
                 row.update({f"val_{k}_{m.replace(' ', '_').replace('-', '_')}": v for m, v in val_sampled(d).items()})
             row["val_es"] = (row["val_b4_energy_score"] + row["val_b3_energy_score"]) / 2
-            for w in ([1.0, a.eval_guidance] if model.guidance else [1.0]):
-                for k, d in vdata.items():
-                    row.update({f"val_{k}_gap_w{w:g}_{m}": v for m, v in toggle_gap(d, w).items()})
+            for k, d in vdata.items():
+                row.update({f"val_{k}_gap_{m}": v for m, v in toggle_gap(d).items()})
         row.update(lr=sched.get_last_lr()[0], seconds=time.time() - t0)
         log.append(row)
         pd.DataFrame(log).to_csv(out / "log.csv", index=False)

@@ -1,7 +1,7 @@
 """Formation templates: one average defending shape per named formation, the same for every team.
 
-A template is 10 outfield home positions relative to the team centre (mean of the 10 outfield players), in m,
-we defend towards x < 0, left = +y. Built from the TRAINING spell starts of a joint fold
+A template is 11 home positions [keeper, 10 outfield] relative to the team centre (mean of the 10 outfield
+players), in m, we defend towards x < 0, left = +y. Built from the TRAINING spell starts of a joint fold
 (data/start_dataset.py; validation and test matches are never used):
   - formation per start from data/formations.py (team sheet plus the changes in data/selection.py)
   - settled frames: 5-10 s after the start (every FRAME_STEP-th frame), only tracked frames
@@ -9,9 +9,16 @@ we defend towards x < 0, left = +y. Built from the TRAINING spell starts of a jo
     the slots with the least total squared distance, slots re-averaged, repeated), started from several real
     frames, lowest total cost kept
   - symmetric: every frame is also added mirrored in y, and each slot is averaged with its mirror slot
+  - keeper: mean x offset from the team centre (y = 0)
+
+Homes of a start (for the stage 2 start model, model/start_flow.py with homes):
+  template_homes(formations, templates)    [n, 11, 2] the formation's template in slot order (sampling, toggle)
+  matched_homes(ds, formations, templates) [n, 11, 2] aligned with ds's node order (training): each outfield
+      player gets the slot his settled position (mean over 5-10 s, relative to the team centre) is matched to;
+      spells shorter than 5 s use the start frame
 
   python -m tactical_toggle.templates [--fold sydney]     writes data/cache/templates/<fold>.npz, reports/templates/<fold>.png
-  templates = load_templates("sydney")                    {"4-4-2": array [10, 2], ...}
+  templates = load_templates("sydney")                    {"4-4-2": array [11, 2], ...}
 """
 
 from __future__ import annotations
@@ -31,6 +38,7 @@ from tactical_toggle.data.load import CACHE_ROOT
 SETTLED = range(25, 50)          # frames at 5 fps: 5.0-9.8 s after the start
 FRAME_STEP = 5
 TEMPLATE_DIR = CACHE_ROOT / "templates"
+TEMPLATE_VERSION = 2              # 2: keeper slot first
 
 
 def assign(X: np.ndarray, T: np.ndarray) -> np.ndarray:
@@ -83,18 +91,19 @@ def build_templates(fold: str = "sydney") -> dict:
     ds = StartDataset.from_starts(fold, parts=("train",))
     w = ds.windows
     form = formation_of(w)
-    P, fm = ds.pos.numpy()[:, :, 1:11], ds.fmask.numpy()
+    P, fm = ds.pos.numpy()[:, :, :11], ds.fmask.numpy()
     frames = list(SETTLED)[::FRAME_STEP]
     out = {}
     for f in sorted(set(form)):
         sel = np.flatnonzero(form == f)
         X = [P[i, t] for i in sel for t in frames if fm[i, t]]
-        X = np.stack(X) if X else np.zeros((0, 10, 2))
+        X = np.stack(X) if X else np.zeros((0, 11, 2))
         if len(X) < 20:
             print(f"{f}: only {len(X)} settled frames, skipped")
             continue
-        X = X - X.mean(1, keepdims=True)
-        T = fit_template(X)
+        X = X - X[:, 1:].mean(1, keepdims=True)
+        keeper = np.array([X[:, 0, 0].mean(), 0.0])
+        T = np.concatenate([keeper[None], fit_template(X[:, 1:])])
         tm = w.iloc[sel][["match_id", "team"]].drop_duplicates()
         out[f] = {"template": T, "starts": int(len(sel)), "frames": int(len(X)),
                   "team_matches": [f"{r.team} {r.match_id}" for r in tm.itertuples()]}
@@ -104,19 +113,40 @@ def build_templates(fold: str = "sydney") -> dict:
 
 def save_templates(fold: str, templates: dict) -> Path:
     TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
-    path = TEMPLATE_DIR / f"{fold}.npz"
+    path = TEMPLATE_DIR / f"{fold}.v{TEMPLATE_VERSION}.npz"
     np.savez(path, **{f: t["template"] for f, t in templates.items()})
     meta = {f: {k: v for k, v in t.items() if k != "template"} for f, t in templates.items()}
-    (TEMPLATE_DIR / f"{fold}.json").write_text(json.dumps(meta, indent=1))
+    (TEMPLATE_DIR / f"{fold}.v{TEMPLATE_VERSION}.json").write_text(json.dumps(meta, indent=1))
     return path
 
 
 def load_templates(fold: str = "sydney") -> dict[str, np.ndarray]:
-    path = TEMPLATE_DIR / f"{fold}.npz"
+    path = TEMPLATE_DIR / f"{fold}.v{TEMPLATE_VERSION}.npz"
     if not path.exists():
         save_templates(fold, build_templates(fold))
     with np.load(path) as z:
         return {k: z[k] for k in z.files}
+
+
+def template_homes(formations, templates: dict[str, np.ndarray]) -> np.ndarray:
+    """[n, 11, 2] each row's formation template in slot order (keeper first)."""
+    return np.stack([templates[f] for f in formations]).astype(np.float32)
+
+
+def matched_homes(ds, formations, templates: dict[str, np.ndarray]) -> np.ndarray:
+    """[n, 11, 2] homes aligned with ds's node order: keeper -> keeper slot, each outfield player -> the slot
+    of his formation's template that his settled position (start frame for spells under 5 s) is matched to."""
+    P, fm = ds.pos.numpy()[:, :, :11], ds.fmask.numpy()
+    out = np.empty((len(P), 11, 2), np.float32)
+    for i, f in enumerate(formations):
+        T = templates[f]
+        ok = [t for t in SETTLED if fm[i, t]]
+        X = P[i, ok].mean(0) if ok else P[i, 0]
+        X = X[1:] - X[1:].mean(0)
+        slots = assign(X[None], T[1:])[0]
+        out[i, 0] = T[0]
+        out[i, 1:] = T[1:][slots]
+    return out
 
 
 def draw(templates: dict, path: Path, title: str):
@@ -127,13 +157,15 @@ def draw(templates: dict, path: Path, title: str):
     nc = 4; nr = int(np.ceil(len(order) / nc))
     fig, axs = plt.subplots(nr, nc, figsize=(4.6 * nc, 4.8 * nr), squeeze=False)
     for ax, f in zip(axs.flat, order):
-        T, info = templates[f]["template"], templates[f]
+        T, info = templates[f]["template"][1:], templates[f]
         names = slot_names(T)
         deep = np.array([n.startswith("deep") for n in names])
         ax.scatter(T[~deep, 0], T[~deep, 1], s=110, c="tab:blue", edgecolors="k", zorder=3)
         ax.scatter(T[deep, 0], T[deep, 1], s=110, c="tab:red", edgecolors="k", zorder=3)
+        k = templates[f]["template"][0]
+        ax.scatter([k[0]], [k[1]], s=110, c="tab:green", edgecolors="k", zorder=3)
         ax.axvline(0, color="0.9", zorder=0); ax.axhline(0, color="0.9", zorder=0)
-        ax.set_xlim(-28, 28); ax.set_ylim(-30, 30); ax.set_aspect("equal"); ax.set_xticks([]); ax.set_yticks([])
+        ax.set_xlim(-45, 28); ax.set_ylim(-30, 30); ax.set_aspect("equal"); ax.set_xticks([]); ax.set_yticks([])
         tm = info["team_matches"]
         teams = sorted({t.rsplit(" ", 1)[0] for t in tm})
         ax.set_title(f"{f} ({'back three' if is_back_three(f) else 'back four'}): {info['starts']} starts, "

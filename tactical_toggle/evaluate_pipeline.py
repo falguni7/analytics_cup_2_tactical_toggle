@@ -37,7 +37,7 @@ from tactical_toggle.data import style_features as sf
 from tactical_toggle.data.splits import JOINT_VAL_B3_TEAM, load_split
 from tactical_toggle.data.start_dataset import StartDataset
 from tactical_toggle.data.windows import load_windows
-from tactical_toggle.evaluate_start import load_start_model, sample_metres, set_distance
+from tactical_toggle.evaluate_start import load_start_model, sample_metres, set_distance, start_homes
 from tactical_toggle.model.forecaster import Forecaster
 from tactical_toggle.shape import MEASURES, shape_measures
 from tactical_toggle.train_stage1 import Conditioning, rollout, system_of, tensors
@@ -99,11 +99,12 @@ def main(argv=None):
     ap.add_argument("--stage1-run", type=Path, required=True)
     ap.add_argument("--k", type=int, default=10, help="sampled starts per real start")
     ap.add_argument("--steps", type=int, default=20)
-    ap.add_argument("--guidance", type=float, default=1.0, help="guidance strength on the start model's token")
+    ap.add_argument("--toggle-to-b3", default="3-4-3", help="template for toggling back-four sides (homes models)")
+    ap.add_argument("--toggle-to-b4", default="4-4-2", help="template for toggling back-three sides (homes models)")
     ap.add_argument("--limit", type=int, default=None, help="first N starts per side (debug)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = ap.parse_args(argv)
-    out = OUT_DIR / (a.start_run.name + (f"_w{a.guidance:g}" if a.guidance != 1.0 else ""))
+    out = OUT_DIR / a.start_run.name
     out.mkdir(parents=True, exist_ok=True)
     pd.set_option("display.width", 220)
 
@@ -127,7 +128,9 @@ def main(argv=None):
             ds = ds.subset(np.arange(len(ds)) < a.limit)
         roll = {"stage 1 from the real start": rollout_from(s1, c1, ds, None, real_tok, a.device)}
         for tok in (0.0, 1.0):
-            st = torch.as_tensor(sample_metres(smodel, ds, c2, a.device, a.k, a.steps, system=tok, guidance=a.guidance))
+            form = None if tok == real_tok else (a.toggle_to_b3 if real_tok == 0 else a.toggle_to_b4)
+            st = torch.as_tensor(sample_metres(smodel, ds, c2, a.device, a.k, a.steps, system=tok,
+                                               homes=start_homes(smodel, ck, ds, form)))
             roll[f"pipeline, token {int(tok)}"] = rollout_from(s1, c1, ds, st, tok, a.device)
         real_name, flip_name = f"pipeline, token {int(real_tok)}", f"pipeline, token {int(1 - real_tok)}"
         for name in ("stage 1 from the real start", real_name, flip_name):

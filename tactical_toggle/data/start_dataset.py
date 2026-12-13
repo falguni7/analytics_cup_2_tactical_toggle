@@ -216,10 +216,12 @@ def mirror_features(batch: dict, flip: torch.Tensor) -> dict:
     if not flip.any():
         return batch
     sgn = torch.where(flip.to(batch["target"].device), -1.0, 1.0)
-    b = {k: v.clone() if k in ("opp", "ball", "target", "extra") else v for k, v in batch.items()}
+    b = {k: v.clone() if k in ("opp", "ball", "target", "extra", "home") else v for k, v in batch.items()}
     for j in (1, 3):                                   # y and vy
         b["opp"][..., j] *= sgn[:, None]
         b["ball"][:, j] *= sgn
     b["target"][..., 1] *= sgn[:, None]
+    if "home" in b:                                    # templates are symmetric: the mirrored home is a slot too
+        b["home"][..., 1] *= sgn[:, None]
     b["extra"][:, len(START_TYPES) + 1] *= sgn
     return b

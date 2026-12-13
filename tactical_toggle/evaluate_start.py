@@ -17,8 +17,9 @@ Hungarian algorithm, mean metres per player.
      real value lies inside the central 50% / 90% of the samples (calibrated:
      about 0.5 / 0.9).
   C  the toggle: mean shape measures with the real token and the flipped
-     token, next to the real shapes. Token 1 should widen the back five and
-     raise the back-line count.
+     token (homes models: also the other system's template, --toggle-to-b3 /
+     --toggle-to-b4), next to the real shapes. A back three should widen the
+     back five and raise the back-line count.
   D  sample error and energy score by reporting category (organized /
      transition / chaotic / set piece).
 
@@ -40,9 +41,11 @@ from scipy.optimize import linear_sum_assignment
 
 from tactical_toggle.baselines import REPORT_DIR
 from tactical_toggle.data import style_features as sf
+from tactical_toggle.data.formations import formation_of
 from tactical_toggle.data.start_dataset import SCALE, StartDataset
 from tactical_toggle.model.start_flow import StartFlow
 from tactical_toggle.shape import MEASURES, shape_measures
+from tactical_toggle.templates import load_templates, template_homes
 from tactical_toggle.train_stage1 import Conditioning, system_of
 
 OUT_DIR = REPORT_DIR.parent / "start"
@@ -109,15 +112,26 @@ def load_start_model(run: Path, device) -> tuple[StartFlow, dict]:
     return m.eval(), ck
 
 
-def sample_metres(model, ds, cond, device, n, steps, system=None, seed=0, batch=64, guidance=1.0) -> np.ndarray:
+def start_homes(model, ck: dict, ds, formation: str | None = None) -> np.ndarray | None:
+    """Template homes [B, 11, 2] in metres for a homes model (None otherwise): each start's real named
+    formation, or `formation` for every start (the toggle)."""
+    if not model.homes:
+        return None
+    f = formation_of(ds.windows) if formation is None else [formation] * len(ds)
+    return template_homes(f, load_templates(ck["fold"]))
+
+
+def sample_metres(model, ds, cond, device, n, steps, system=None, seed=0, batch=64, homes=None) -> np.ndarray:
     """n samples per start [B, n, 11, 2] in metres; system overrides the token if given;
-    guidance = classifier-free guidance strength on the token (start_flow.StartFlow.sample)."""
+    homes [B, 11, 2] in metres (homes models, start_homes)."""
     data = {**ds.features(device), **cond.data(ds, system=system)}
+    if homes is not None:
+        data["home"] = torch.as_tensor(homes / SCALE, device=device)
     gen = torch.Generator().manual_seed(seed)
     out = []
     for i in range(0, len(ds), batch):
         b = {k: v[i:i + batch] for k, v in data.items()}
-        out.append(model.sample(b, n, steps, gen, guidance).cpu())
+        out.append(model.sample(b, n, steps, gen).cpu())
     return (torch.cat(out) * SCALE).numpy()
 
 
@@ -127,11 +141,12 @@ def main(argv=None):
     ap.add_argument("--part", default="val", choices=["val", "test"])
     ap.add_argument("--n", type=int, default=50, help="samples per start")
     ap.add_argument("--steps", type=int, default=20)
-    ap.add_argument("--guidance", type=float, default=1.0, help="guidance strength on the token (models trained with --hide-token)")
+    ap.add_argument("--toggle-to-b3", default="3-4-3", help="template for toggling back-four sides (homes models)")
+    ap.add_argument("--toggle-to-b4", default="4-4-2", help="template for toggling back-three sides (homes models)")
     ap.add_argument("--limit", type=int, default=None, help="first N starts per side (debug)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = ap.parse_args(argv)
-    out = OUT_DIR / a.run.name / (a.part + (f"_w{a.guidance:g}" if a.guidance != 1.0 else ""))
+    out = OUT_DIR / a.run.name / a.part
     out.mkdir(parents=True, exist_ok=True)
     pd.set_option("display.width", 200)
 
@@ -155,7 +170,7 @@ def main(argv=None):
             ds = ds.subset(np.arange(len(ds)) < a.limit)
         real = ds.pos[:, 0, :11].numpy()
         L = ds.pitch[:, 0].numpy()
-        s_real = sample_metres(model, ds, cond, a.device, a.n, a.steps, guidance=a.guidance)
+        s_real = sample_metres(model, ds, cond, a.device, a.n, a.steps, homes=start_homes(model, ck, ds))
         ref = nearest_reference(train, ds, a.n)
         for name, s in (("start model", s_real), ("nearest situations", ref)):
             sc = sample_scores(s, real)
@@ -167,7 +182,9 @@ def main(argv=None):
                 for k in np.unique(cat):
                     tabD.append({"side": side, "category": k, "starts": int((cat == k).sum()),
                                  **sc[cat == k][["sample error", "energy score"]].mean().to_dict()})
-        s_flip = sample_metres(model, ds, cond, a.device, a.n, a.steps, system=1.0 - real_tok, guidance=a.guidance)
+        other = a.toggle_to_b3 if real_tok == 0 else a.toggle_to_b4
+        s_flip = sample_metres(model, ds, cond, a.device, a.n, a.steps, system=1.0 - real_tok,
+                               homes=start_homes(model, ck, ds, other))
         for name, shapes in (("real", real), (f"token {int(real_tok)} (real)", s_real.reshape(-1, 11, 2)),
                              (f"token {int(1 - real_tok)} (flipped)", s_flip.reshape(-1, 11, 2))):
             Ls = L if name == "real" else np.repeat(L, a.n)
