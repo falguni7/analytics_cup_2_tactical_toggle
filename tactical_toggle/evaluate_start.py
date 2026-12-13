@@ -139,7 +139,7 @@ def main(argv=None):
     data = StartDataset.from_starts(ck["fold"], parts=("train", a.part))
     train = data.subset(data.windows["part"] == "train")
     c = ck["cond"]
-    cond = Conditioning(train, c["style"], c["context"], a.device, sf.Scaler(**c["scaler"]), system=c["system"])
+    cond = Conditioning(train, c["style"], c["context"], a.device, sf.Scaler(**c["scaler"]) if c["scaler"] else None, system=c["system"])
     report = []
 
     def show(title, df, name):

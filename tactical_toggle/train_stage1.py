@@ -17,7 +17,7 @@
       --context  minute, game state, home at the window's first frame
                  (7 numbers, tactical_toggle/data/context.py).
       --system   system token, 1 number at the end: 0 = back four, 1 = back
-                 three (pool D). With it, the style source is always the
+                 three (named formation, data/formations.py). With it, the style source is always the
                  team's back-four matches, so a back-three window gets the
                  team's back-four style.
   - --split joint_<fold> (PLAN.md, data split for the joint design): trains on
@@ -49,7 +49,7 @@ from tactical_toggle.baselines import baseline_preds, table
 from tactical_toggle.data import context as cx
 from tactical_toggle.data import style_features as sf
 from tactical_toggle.data.dataset import WindowDataset
-from tactical_toggle.data.splits import BACK_THREE_POOLS
+from tactical_toggle.data.formations import system_of  # noqa: F401  (re-exported: many scripts import it from here)
 from tactical_toggle.data.download import PROJECT_ROOT
 from tactical_toggle.model.forecaster import Forecaster, stage1_loss
 
@@ -61,11 +61,6 @@ def tensors(ds: WindowDataset, device) -> dict[str, torch.Tensor]:
     t = {"pos": ds.pos, "detected": ds.det, "frame_mask": ds.fmask, "team": ds.team,
          "is_gk": ds.is_gk, "ball_z": ds.ball_z}
     return {k: v.to(device) for k, v in t.items()}
-
-
-def system_of(windows: pd.DataFrame) -> np.ndarray:
-    """System token per window: 1 = back three (pool D), 0 = back four."""
-    return windows["pool"].isin(BACK_THREE_POOLS).to_numpy(np.float32)
 
 
 class Conditioning:

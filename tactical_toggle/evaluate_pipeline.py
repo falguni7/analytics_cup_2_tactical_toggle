@@ -13,9 +13,9 @@ outfield players are unordered, so accuracy is the set distance per frame
       flipped token
   P2  shape measures over time, per side: real, pipeline token 0 / token 1,
       and the toggle gap (token 1 minus token 0)
-  P3  the real gap of the same team for scale: Macarthur's back three (this
-      match) minus Macarthur's back four (its back-four match 1996436, a
-      training match: real data used as a yardstick only)
+  P3  the real gap of the same team for scale: the validation back-three
+      team's back three (this match) minus its back four (its back-four
+      matches, in training: real data used as a yardstick only)
 
   python -m tactical_toggle.evaluate_pipeline --start-run runs/start/<name> --stage1-run runs/stage1/<name>
 
@@ -34,7 +34,7 @@ import torch
 
 from tactical_toggle.baselines import REPORT_DIR
 from tactical_toggle.data import style_features as sf
-from tactical_toggle.data.splits import STAGE2_VAL_TEAM, load_split
+from tactical_toggle.data.splits import JOINT_VAL_B3_TEAM, load_split
 from tactical_toggle.data.start_dataset import StartDataset
 from tactical_toggle.data.windows import load_windows
 from tactical_toggle.evaluate_start import load_start_model, sample_metres, set_distance
@@ -53,7 +53,7 @@ def load_stage1(run: Path, split: str, device) -> tuple[Forecaster, Conditioning
     c = ck["cond"]
     ids = load_split(split)["train"]                      # style source: the stage 1 training windows
     src = SimpleNamespace(windows=load_windows().set_index("window_id").loc[ids].reset_index())
-    cond = Conditioning(src, c["style"], c["context"], device, sf.Scaler(**c["scaler"]), system=c.get("system", False))
+    cond = Conditioning(src, c["style"], c["context"], device, sf.Scaler(**c["scaler"]) if c["scaler"] else None, system=c.get("system", False))
     return m.eval(), cond
 
 
@@ -112,7 +112,7 @@ def main(argv=None):
     data = StartDataset.from_starts(ck["fold"], parts=("train", "val"))
     train = data.subset(data.windows["part"] == "train")
     c = ck["cond"]
-    c2 = Conditioning(train, c["style"], c["context"], a.device, sf.Scaler(**c["scaler"]), system=c["system"])
+    c2 = Conditioning(train, c["style"], c["context"], a.device, sf.Scaler(**c["scaler"]) if c["scaler"] else None, system=c["system"])
     report, p1, p2 = [], [], []
 
     def show(title, df, name):
@@ -146,13 +146,15 @@ def main(argv=None):
     show("P2  shape measures over time; toggle gap = token 1 minus token 0",
          pd.DataFrame(p2).set_index(["side", "measure", "shapes"]), "P2_shape")
 
-    # P3: Macarthur's real gap (back three in this match minus its back-four match), for scale
+    # P3: the validation back-three team's real gap (back three in this match minus its back-four matches), for scale
     w = data.windows
-    mac = {s: data.subset((w["team_id"] == STAGE2_VAL_TEAM) & (system_of(w) == v)) for s, v in (("b3", 1.0), ("b4", 0.0))}
+    team = (w["team_id"] == JOINT_VAL_B3_TEAM).to_numpy()
+    mac = {"b3": data.subset(team & (w["part"] == "val").to_numpy() & (system_of(w) == 1.0)),
+           "b4": data.subset(team & (system_of(w) == 0.0))}
     rs = {s: shape_by_time(d.pos[:, None, :, :11].numpy(), d) for s, d in mac.items()}
     p3 = [{"measure": k, "starts b3 / b4": f"{len(mac['b3'])} / {len(mac['b4'])}",
            **{t: rs["b3"][k][t] - rs["b4"][k][t] for t in TIMES}} for k in MEASURES]
-    show("P3  real gap of the same team: Macarthur back three minus Macarthur back four (for scale)",
+    show("P3  real gap of the same team: its back three (validation) minus its back four (for scale)",
          pd.DataFrame(p3).set_index("measure"), "P3_real_gap")
     (out / "report.txt").write_text("\n".join(report))
 

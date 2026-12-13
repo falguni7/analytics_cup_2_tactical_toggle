@@ -18,11 +18,13 @@ git-ignored data/ folder.
                test  = the test team (C and D)
   joint        stage 1 on both systems (decided 2026-12-07), one fold per test
                team, whole matches:
-               val   = JOINT_VAL_MATCH (Melbourne City back four v Macarthur
-                       back three), parts val_b4 / val_b3
+               val   = JOINT_VAL_MATCH (Auckland back four v CC Mariners back
+                       three 3-4-3; until 2026-12-13 Melbourne City v Macarthur
+                       2006229, now in training), parts val_b4 / val_b3
                test  = the fold's back-three matches (both sides), test_b4 / test_b3
-               train = every other match, both sides (Wellington 1899585, pool
-                       "excluded", left out); back four = pools A B C, back three = D
+               train = every other match, both sides; back four / back three
+                       per window from data/formations.py (team sheet plus the
+                       changes listed in data/selection.py)
 
   python -m tactical_toggle.data.splits
 """
@@ -33,6 +35,7 @@ import json
 
 import pandas as pd
 
+from tactical_toggle.data.formations import system_of
 from tactical_toggle.data.load import CACHE_ROOT
 from tactical_toggle.data.windows import load_windows
 
@@ -42,10 +45,10 @@ STAGE1_VAL_MATCHES = (2007448, 2016236)   # Brisbane v Perth, Adelaide v Western
 STAGE2_VAL_TEAM = 1804                    # Macarthur FC
 TEST_TEAMS = {870: "mariners", 867: "wellington", 869: "sydney"}
 
-JOINT_VAL_MATCH = 2006229                 # Melbourne City (back four) v Macarthur (back three)
-JOINT_TEST_MATCHES = {"sydney": (2013725,), "mariners": (1953632, 2007721, 2010085),
+JOINT_VAL_MATCH = 2007721                 # Auckland (back four) v CC Mariners (back three, 3-4-3)
+JOINT_VAL_B3_TEAM = 870                   # CC Mariners: the validation match's back-three side
+JOINT_TEST_MATCHES = {"sydney": (2013725,), "mariners": (1953632, 2010085),     # mariners: 2007721 is validation
                       "wellington": (1927964,)}
-BACK_THREE_POOLS = ("D",)
 
 
 def stage1_split(cat: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
@@ -76,9 +79,9 @@ def joint_split(fold: str, cat: pd.DataFrame | None = None) -> dict[str, pd.Data
     cat = cat[cat["pool"] != "excluded"]
     test = cat["match_id"].isin(JOINT_TEST_MATCHES[fold])
     val = cat["match_id"] == JOINT_VAL_MATCH
-    b3 = cat["pool"].isin(BACK_THREE_POOLS)
+    b3 = system_of(cat) == 1
     assert not (test & val).any()
-    assert set(cat.loc[val & b3, "team_id"]) == {STAGE2_VAL_TEAM}, "validation back three must be Macarthur"
+    assert set(cat.loc[val & b3, "team_id"]) == {JOINT_VAL_B3_TEAM}, "unexpected validation back-three team"
     return {"train": cat[~test & ~val],
             "val_b4": cat[val & ~b3], "val_b3": cat[val & b3],
             "test_b4": cat[test & ~b3], "test_b3": cat[test & b3]}

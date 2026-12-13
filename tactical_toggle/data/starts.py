@@ -48,11 +48,13 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from tactical_toggle.data.formations import system_of
+from tactical_toggle.data.frames import load_frame_store
 from tactical_toggle.data.load import load_events, load_phases
 from tactical_toggle.data.splits import JOINT_TEST_MATCHES, JOINT_VAL_MATCH
 from tactical_toggle.data.windows import WINDOWS_DIR, load_spells, load_windows
 
-STARTS_VERSION = 1
+STARTS_VERSION = 2  # 2: match minute at the anchor; system from data/formations.py
 
 FPS = 10                      # event / phase frame numbers
 OPP_LOOKAHEAD_S = 10          # the opponent's first possession must begin this soon after the spell start
@@ -134,7 +136,12 @@ def build_starts() -> pd.DataFrame:
     m["after_s"] = (m["seg_end"] - m["anchor_frame"]) / FPS
     st = st.merge(m[["spell_id", "segment", "after_s"]], on="spell_id", how="left")
     st["anchor_ok"] = st["after_s"] >= MIN_AFTER_S
-    st["system"] = np.where(st["pool"] == "D", "back three", "back four")
+    st["minute"] = np.nan
+    for mid, idx in st.groupby("match_id").groups.items():
+        times = load_frame_store(mid).groupby("frame")["time_s"].first()
+        ref = st.loc[idx, "anchor_frame"].fillna(st.loc[idx, "frame_start"])
+        st.loc[idx, "minute"] = times.reindex(ref.to_numpy(), method="nearest").to_numpy() / 60
+    st["system"] = np.where(system_of(st) == 1, "back three", "back four")
     st["set"] = ~st["start_type"].str.startswith(("open play", "unclear"))
     return st
 

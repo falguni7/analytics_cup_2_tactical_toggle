@@ -2,10 +2,11 @@
 
   - Samples: defending spell starts (tactical_toggle/data/start_dataset.py) of
     the joint split's fold: train = every match except the validation match
-    2006229 and the fold's test matches; both systems at their natural share.
+    (data/splits.py JOINT_VAL_MATCH) and the fold's test matches; both systems at their natural share.
   - Conditioning as joint stage 1: [style 21 | context 7 | system 1], style
     from the team's back-four matches, a fresh one-match draw per sample and
-    step; plus the start type and loss location (`extra`).
+    step; plus the start type and loss location (`extra`). `--no-style` drops
+    the style part: [context 7 | system 1].
   - y-mirror augmentation.
   - `--b3-share 0.5`: every batch draws this share from back-three starts
     (balanced batches; default: natural share, about 11%). An epoch keeps
@@ -73,6 +74,7 @@ def main(argv=None):
     p.add_argument("--patience", type=int, default=12, help="sampled evaluations without improvement")
     p.add_argument("--exclude-set-piece", action="store_true")
     p.add_argument("--no-mirror", action="store_true")
+    p.add_argument("--no-style", action="store_true", help="condition on context and system only")
     p.add_argument("--b3-share", type=float, default=None, help="share of back-three starts per batch (default: natural)")
     p.add_argument("--hide-token", type=float, default=0.0, help="share of samples with the system token hidden (guidance)")
     p.add_argument("--eval-guidance", type=float, default=2.0, help="guidance strength for the logged toggle gap")
@@ -109,7 +111,7 @@ def main(argv=None):
           + ", ".join(f"val {k} {len(v):,}" for k, v in vals.items())
           + f"; dropped while loading: {len(data.dropped)} on {a.device}", flush=True)
 
-    cond = Conditioning(train, True, True, a.device, system=True)
+    cond = Conditioning(train, not a.no_style, True, a.device, system=True)
     vdata = {k: {**v.features(a.device), **cond.data(v)} for k, v in vals.items()}
     tr = {**train.features(a.device), **cond.data(train)}          # last: draws use the training bank
     model = StartFlow(cond.dim, N_EXTRA, a.d, a.blocks, a.ctx_blocks, a.heads, a.ffn, a.dropout,

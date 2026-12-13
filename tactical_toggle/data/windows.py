@@ -39,7 +39,7 @@ from tactical_toggle.data.load import (CACHE_ROOT, defends_left, load_meta, load
 from tactical_toggle.data.selection import is_excluded
 
 WINDOWS_DIR = CACHE_ROOT / "windows"
-CATALOGUE_VERSION = 2  # 2: windows only from continuously tracked segments
+CATALOGUE_VERSION = 3  # 2: windows only from continuously tracked segments; 3: Wellington 1899585 no longer excluded
 
 
 # --------------------------------------------------------------------------- team-matches
