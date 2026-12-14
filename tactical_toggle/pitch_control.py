@@ -16,8 +16,9 @@ Expected Threat (xT): the value of having the ball in a zone, from
 
   Singh, K. (2019). Introducing Expected Threat (xT). https://karun.in/blog/expected-threat.html
 
-The 12 x 8 grid Karun Singh publishes (open_xt_12x8_v1.json; columns along the pitch towards the goal attacked,
-rows across) is downloaded on demand into data/cache/xt/ and cited; it is not part of the repository.
+The 12 x 8 grid Karun Singh publishes (columns along the pitch towards the goal attacked, rows across) is
+included unchanged as tactical_toggle/data/open_xt_12x8_v1.json, downloaded on 2026-12-14 from
+https://karun.in/blog/data/open_xt_12x8_v1.json (sha256 5d8e9aaa...875a7f), and used with this citation.
 Interpolated bilinearly between cell centres (or nearest cell, interp="nearest").
 
 Coordinates: metres, pitch centre at 0, we defend the goal at x = -L/2 (the opponent attacks towards -x).
@@ -32,16 +33,14 @@ from __future__ import annotations
 
 import json
 import math
-import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import torch
 
-from tactical_toggle.data.load import CACHE_ROOT
-
-XT_URL = "https://karun.in/blog/data/open_xt_12x8_v1.json"
-XT_PATH = CACHE_ROOT / "xt" / "open_xt_12x8_v1.json"
+XT_SOURCE = "https://karun.in/blog/data/open_xt_12x8_v1.json"   # Singh (2019), see the module docstring
+XT_PATH = Path(__file__).parent / "data" / "open_xt_12x8_v1.json"
 
 
 @dataclass
@@ -139,12 +138,7 @@ def velocities(pos: np.ndarray, fmask: np.ndarray, prev: np.ndarray | None = Non
 
 
 def load_xt() -> np.ndarray:
-    """Karun Singh's open xT grid [8, 12] (rows across the pitch, columns towards the goal attacked);
-    downloaded on demand."""
-    if not XT_PATH.exists():
-        XT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(XT_URL, timeout=30) as r:
-            XT_PATH.write_bytes(r.read())
+    """Karun Singh's open xT grid [8, 12] (rows across the pitch, columns towards the goal attacked)."""
     g = np.array(json.loads(XT_PATH.read_text()), dtype=np.float32)
     assert g.shape == (8, 12), g.shape
     return g

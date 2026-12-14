@@ -1,0 +1,7 @@
+open_xt_12x8_v1.json: Expected Threat (xT) grid, 8 rows (across the pitch) x 12 columns (towards the goal attacked).
+
+Source: Karun Singh, https://karun.in/blog/data/open_xt_12x8_v1.json, downloaded 2026-12-14, unchanged
+(sha256 5d8e9aaa1da23bbb39a6c6ffdd5b96d175e01c800064c5a1cc19e228c9875a7f).
+
+Citation: Singh, K. (2019). Introducing Expected Threat (xT). https://karun.in/blog/expected-threat.html
+Used in tactical_toggle/pitch_control.py (dangerous space = share of the pitch's xT the opponent controls).
