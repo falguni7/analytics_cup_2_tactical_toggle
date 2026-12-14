@@ -22,6 +22,7 @@ FORMATION_CHANGES: dict[tuple[int, int], list[tuple[float, str, str]]] = {
     (1927964, 867): [(
         47 + 17 / 60, "4-4-2",
         "Wellington P FC 3-5-2: at 47:17 the left wing-back and the left midfielder go off for two wingers; "
-        "from then on the team defends as a back four (runs/checks/back_three_shapes.py, 2026-12-13).",
+        "from then on the team defends as a back four (tracking: the settled defending shape is 3-3-2-2 before 47:17 "
+        "and 4-4-2 / 4-1-3-2 after).",
     )],
 }

@@ -184,6 +184,8 @@ def main(argv=None):
     p.add_argument("--patience", type=int, default=8)
     p.add_argument("--time-budget", type=float, default=None,
                    help="hours; stop before the next epoch would exceed it, then write the final table")
+    p.add_argument("--stop-after", type=int, default=None,
+                   help="last epoch to run (0-based); the schedule still spans --epochs (replays a time-budget stop)")
     p.add_argument("--no-mirror", action="store_true")
     p.add_argument("--limit", type=int, default=None, help="use only the first N windows (debug)")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -294,6 +296,9 @@ def main(argv=None):
                 if bad >= a.patience:
                     print(f"early stop at epoch {epoch}", flush=True)
                     break
+        if a.stop_after is not None and epoch >= a.stop_after:
+            print(f"stopped after epoch {epoch} (--stop-after)", flush=True)
+            break
         if a.time_budget is not None:
             next_epoch = row["seconds"] * horizon_for(epoch + 1, curriculum, a.epochs_per_stage) / H
             if time.time() - start + 1.2 * next_epoch > a.time_budget * 3600:
