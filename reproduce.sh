@@ -5,7 +5,7 @@
 #   TEST=1 bash reproduce.sh          # also the held-out test match 2013725
 #   PY=/path/to/python DEVICE=cuda bash reproduce.sh
 #
-# Run from the project root. Needs one GPU: stage 1 takes about 6 h on an A40 / A100, the rest well under an hour.
+# Install first: pip install -r requirements.txt (Python 3.11). Run from the project root. Needs one GPU: stage 1 takes about 6 h on an A40 / A100, the rest well under an hour.
 # Steps already done are skipped (downloads and dataset caches are reused; a model is retrained only if its
 # run folder has no best.pt). Results go to reports/ (git-ignored), models to runs/.
 # The settings are those of the submitted runs (stage 2: start_5182503, stage 1: stage1_5183491); GPU
