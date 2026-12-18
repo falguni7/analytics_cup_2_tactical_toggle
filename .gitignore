@@ -3,6 +3,7 @@
 # Personal planning notes
 /PLAN.md
 /WORKLOG.md
+/SKILL.md
 
 # Reference copy of SkillCorner/opendata; the project downloads its own data
 /opendata-master/
@@ -19,3 +20,7 @@ __pycache__/
 
 # Training runs (checkpoints, logs)
 /runs/
+
+# Local, not part of the code
+/.claude/
+/video-description.txt

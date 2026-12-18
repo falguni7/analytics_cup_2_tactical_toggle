@@ -29,8 +29,14 @@ interval from resampling starts (2000 x).
 
   python -m tactical_toggle.toggle_card --start-run runs/start/<name> --stage1-run runs/stage1/<name>
   python -m tactical_toggle.toggle_card ... --part test        (the held-out test match)
+  python -m tactical_toggle.toggle_card ... --legs 3           (whole spells up to 29.4 s, chained)
 
-Output: reports/toggle_card/<start run>/<part>/ (git-ignored)
+Longer spells (--legs N > 1): stage 1 rollouts are chained in legs of 9.8 s (tactical_toggle/chain.py), each
+leg starting from the previous leg's last predicted frame against that leg's real opponents and ball. Pitch
+control is then also given at 15, 20, 25 and 29.4 s (only spells still tracked then), and running load covers
+the whole tracked spell, still per 10 s. The output folder gets the suffix _<seconds>s.
+
+Output: reports/toggle_card/<start run>/<part>[_<seconds>s]/ (git-ignored)
   pitch_control.csv, pitch_control_frames.csv, pitch_control_maps.png, running_load.csv,
   running_load_team.csv, report.txt
 """
@@ -45,6 +51,7 @@ import pandas as pd
 import torch
 
 from tactical_toggle.baselines import REPORT_DIR
+from tactical_toggle.chain import LEG, chained_rollout, start_legs
 from tactical_toggle.data import style_features as sf
 from tactical_toggle.data.formations import formation_of, system_of
 from tactical_toggle.data.start_dataset import StartDataset
@@ -56,9 +63,20 @@ from tactical_toggle.train_stage1 import Conditioning
 
 OUT_DIR = REPORT_DIR.parent / "toggle_card"
 TIMES = {0: 0, 2: 10, 5: 25, 10: 49}                  # seconds -> frame (5 fps)
+LONG_TIMES = {15: 74, 20: 98, 25: 123, 29.4: 147}     # chained spells (--legs 3)
 FPS, HSR, SPRINT = 5.0, 5.5, 7.0
 VERSIONS = ("real", "pipeline, real template", "pipeline, toggled")
 BOX_HALF_WIDTH = 20.16
+
+
+class Spells:
+    """Real positions of whole spells for the card (chained rollouts): pos [n, F, 23, 2], fmask [n, F]."""
+
+    def __init__(self, pos, fmask, pitch):
+        self.pos, self.fmask, self.pitch = torch.as_tensor(pos), torch.as_tensor(fmask), pitch
+
+    def __len__(self):
+        return len(self.pos)
 
 
 def paired(toggled, template, seed=0):
@@ -90,7 +108,7 @@ def real_in_slot_order(ds, template):
     return out[:, None]
 
 
-def pitch_control_rows(ds, ours, side, grid, device):
+def pitch_control_rows(ds, ours, side, grid, device, times=TIMES):
     """ours: version -> [n, K, T, 11, 2]. Per start and time, measures averaged over the K samples."""
     P = grid.points
     pos, fm = ds.pos.numpy(), ds.fmask.numpy()
@@ -99,11 +117,11 @@ def pitch_control_rows(ds, ours, side, grid, device):
     other = velocities(pos[:, :, 11:], fm)                                        # opponents + ball, real
     rows, maps = [], {}
     for name, team_pos in ours.items():
-        team_pos = team_pos[:, :, :50]
+        team_pos = team_pos[:, :, :fm.shape[1]]
         k, T = team_pos.shape[1], team_pos.shape[2]
         tp = team_pos.reshape(n * k, T, 11, 2)
         vel = velocities(tp, np.repeat(fm[:, :T], k, 0))
-        for sec, f in TIMES.items():
+        for sec, f in times.items():
             ok = np.flatnonzero(fm[:, f])
             if not len(ok):
                 continue
@@ -179,14 +197,14 @@ def summarise_pitch_control(F):
     return pd.DataFrame(res)
 
 
-def plot_maps(maps, sides, grid, title, path):
+def plot_maps(maps, sides, grid, title, path, secs=(2, 5, 10)):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     fig, axs = plt.subplots(len(sides), 3, figsize=(16, 4.2 * len(sides)), squeeze=False)
     im = None
     for i, side in enumerate(sides):
-        for j, sec in enumerate((2, 5, 10)):
+        for j, sec in enumerate(secs):
             ax = axs[i, j]
             if (side, "pipeline, toggled", sec) not in maps:
                 ax.axis("off")
@@ -218,10 +236,11 @@ def main(argv=None):
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--toggle-to-b3", default="3-4-3", help="template for toggling back-four sides")
     ap.add_argument("--toggle-to-b4", default="4-4-2", help="template for toggling back-three sides")
+    ap.add_argument("--legs", type=int, default=1, help="chained 9.8 s legs of stage 1 (3 = whole spells to 29.4 s)")
     ap.add_argument("--limit", type=int, default=None, help="first N starts per side (debug)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = ap.parse_args(argv)
-    out = OUT_DIR / a.start_run.name / a.part
+    out = OUT_DIR / a.start_run.name / (a.part if a.legs == 1 else f"{a.part}_{a.legs * LEG / 5:g}s")
     out.mkdir(parents=True, exist_ok=True)
 
     smodel, ck = load_start_model(a.start_run, a.device)
@@ -245,12 +264,20 @@ def main(argv=None):
         tog_f = a.toggle_to_b3 if real_tok == 0 else a.toggle_to_b4
         side = f"{team} ({real_f} -> {tog_f})"
         formations = {"real": real_f, "pipeline, real template": real_f, "pipeline, toggled": tog_f}
-        ours = {"real": real_in_slot_order(ds, templates[real_f])}
+        legs = start_legs(ds, ck["fold"], a.part, a.legs) if a.legs > 1 else None
+        rolled = {}
         for name, tok, form in (("pipeline, real template", real_tok, None), ("pipeline, toggled", 1.0 - real_tok, tog_f)):
             st = torch.as_tensor(sample_metres(smodel, ds, c2, a.device, a.k, a.steps, system=tok,
                                                homes=start_homes(smodel, ck, ds, form)))
-            ours[name] = rollout_from(s1, c1, ds, st, tok, a.device)             # [n, K, T, 11, 2]
-        r, m = pitch_control_rows(ds, ours, side, grid, a.device)
+            if legs is None:
+                rolled[name] = rollout_from(s1, c1, ds, st, tok, a.device)       # [n, K, T, 11, 2]
+            else:
+                rolled[name], real_pos, fmask = chained_rollout(s1, c1, legs, st, tok, a.device)
+        if legs is not None:
+            ds = Spells(real_pos, fmask, ds.pitch)
+        ours = {"real": real_in_slot_order(ds, templates[real_f]), **rolled}
+        times = TIMES if legs is None else {**TIMES, **{s: f for s, f in LONG_TIMES.items() if f < legs.frames}}
+        r, m = pitch_control_rows(ds, ours, side, grid, a.device, times)
         pc_rows += r
         maps.update(m)
         r, t = running_load_rows(ds, ours, formations, side, templates)
@@ -287,7 +314,7 @@ def main(argv=None):
     print("".join(report))
     (out / "report.txt").write_text("".join(report))
     plot_maps(maps, list(R.side.unique()), grid, f"{a.start_run.name} + {a.stage1_run.name}",
-              out / "pitch_control_maps.png")
+              out / "pitch_control_maps.png", (2, 5, 10) if a.legs == 1 else (5, 15, max(times)))
     print("saved", out)
 
 

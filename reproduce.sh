@@ -43,7 +43,11 @@ echo "== 5. full pipeline on the validation match: accuracy and toggle gap"
 
 echo "== 6. toggle card: pitch control and running load per position"
 "$PY" -m tactical_toggle.toggle_card --start-run "$START" --stage1-run "$STAGE1" --device "$DEVICE"
+"$PY" -m tactical_toggle.toggle_card --start-run "$START" --stage1-run "$STAGE1" --legs 3 --device "$DEVICE"
 if [ "${TEST:-0}" = "1" ]; then
   "$PY" -m tactical_toggle.toggle_card --start-run "$START" --stage1-run "$STAGE1" --part test --device "$DEVICE"
+  "$PY" -m tactical_toggle.toggle_card --start-run "$START" --stage1-run "$STAGE1" --part test --legs 3 --device "$DEVICE"
+  echo "== 7. style check on the test match: own style vs every other team's style, real formation"
+  "$PY" -m tactical_toggle.evaluate_style_swap --start-run "$START" --stage1-run "$STAGE1" --part test --device "$DEVICE"
 fi
-echo "done: reports/start, reports/pipeline, reports/toggle_card"
+echo "done: reports/start, reports/pipeline, reports/toggle_card, reports/style_swap"
