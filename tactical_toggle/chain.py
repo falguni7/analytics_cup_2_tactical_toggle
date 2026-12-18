@@ -14,7 +14,7 @@ Legs come from either
   start_legs(base, fold, part, n_legs)     spell starts (StartDataset, anchor + 9.8 s, + 19.6 s, ...):
                                            the toggle card
   window_legs(first, max_s)                window catalogue rows starting a tracked segment: the check
-                                           runs/checks/chain_check.py
+                                           tactical_toggle/evaluate_chain.py
 
   legs = start_legs(ds, "sydney", "val", 3)
   pred, real, fmask = chained_rollout(model, cond, legs, starts, token, device)
@@ -59,7 +59,7 @@ def start_legs(base: StartDataset, fold: str, part: str, n_legs: int = 3) -> Leg
             m = np.isclose(w["offset_s"].to_numpy(), j * LEG / FPS) & w["spell_id"].isin(row_of).to_numpy()
             d = later.subset(m)
             datasets.append(d)
-            chain.append(d.windows["spell_id"].map(row_of).to_numpy())
+            chain.append(d.windows["spell_id"].map(row_of).to_numpy(dtype=int))   # int even when empty
     return Legs(datasets, chain, len(base))
 
 
