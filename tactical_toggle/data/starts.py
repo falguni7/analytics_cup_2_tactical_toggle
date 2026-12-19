@@ -196,7 +196,6 @@ def main():
     print(f"\nunclear ({len(u)}): previous possession ours {u['prev_ours'].mean():.2f}; "
           f"its interruption after: {u['prev_after_raw'].value_counts(dropna=False).head(8).to_dict()}; "
           f"first phase: {u['phase_types'].str.split(' > ').str[0].value_counts().head(6).to_dict()}")
-    print("first-window frames (5 fps) by set:", used.groupby("set")["first_window_frames"].describe().round(1).to_dict())
 
 
 if __name__ == "__main__":
