@@ -8,6 +8,12 @@
 
 Coaches switch defensive system under tactical pressure or after injury, e.g. between a back four (4ATB) and a back three (3ATB). A team that has always defended in a back four has no record of a back three, so its own data cannot show what the switch would do. The league's data can: some teams defend in a back three, others in a back four, and each has a measurable style. Learning from all of them how a system shapes a defence and how style shows within it, we combine the team's own style and real back-four situations with the back three seen elsewhere, and simulate its players in that system (Figure 1), keeping the team's core defending principles (line height, pressing, compactness). With opponents and ball on their recorded trajectories, we ask whether the opponent's moves would still carry the same danger against the new shape, or whether the switch reduces it and forces a change of plan.
 
+
+![Figure 1](docs/toggle_frame.png)
+
+**Figure 1.** Auckland FC's 4-4-2 (left) and toggled counterfactual 3-4-3 prediction (right). Red: replayed opponents and their pitch control; blue: simulated defenders; yellow: deepest line.
+
+
 #### Methods
 
 *Data.* We use the SkillCorner A-League 2024/25 open data (20 matches). A defending spell begins at an opponent possession gain or restart. Eighteen matches form the training set (3,283 4ATB and 337 3ATB spell starts); Auckland FC (4-4-2) v Central Coast Mariners (3-4-3) serves for validation, Western United (4-4-2) v Sydney FC (3-4-3) as held-out test.
@@ -36,9 +42,6 @@ The two test teams mirror each other (Table 1; negative means less space for the
 | Team running distance | **−1.2%** [−1.6, −0.8] | **+1.1%** [+0.7, +1.6] |
 | Wide defenders' running distance | −0.7% [−2.0, +0.5] | **−2.3%** [−3.6, −1.0] |
 
-![Figure 1](docs/toggle_frame.png)
-
-**Figure 1.** Auckland FC's 4-4-2 (left) and toggled counterfactual 3-4-3 prediction (right). Red: replayed opponents and their pitch control; blue: simulated defenders; yellow: deepest line.
 
 #### Conclusion
 
