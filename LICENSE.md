@@ -19,12 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Third-party material, not covered by the licence above:
-
-- SkillCorner open data: not included in this repository; downloaded by the scripts under SkillCorner's
-  own terms (https://github.com/SkillCorner/opendata).
-- tactical_toggle/data/open_xt_12x8_v1.json: Expected Threat grid by Karun Singh
-  (https://karun.in/blog/expected-threat.html); source and citation in open_xt_12x8_v1.SOURCE.txt.
