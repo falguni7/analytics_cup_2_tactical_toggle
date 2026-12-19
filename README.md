@@ -59,7 +59,7 @@ pip install -r requirements.txt
 TEST=1 bash reproduce.sh     # drop TEST=1 for validation only
 ```
 
-`reproduce.sh` downloads the data, trains both models and runs the evaluations, skipping finished stages. Results go to `reports/`: `toggle_card` (Table 1) and `chain`, `style_swap`(validation).
+`reproduce.sh` downloads the data, loads both trained models from `checkpoints/` and runs the evaluations (about 20 minutes); `RETRAIN=1 bash reproduce.sh` trains the models from scratch instead (about six GPU hours). Results go to `reports/`: `toggle_card` (Table 1) and `chain`, `style_swap`(validation).
 
 ## References
 

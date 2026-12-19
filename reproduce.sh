@@ -4,9 +4,11 @@
 #   bash reproduce.sh                 # validation match 2007721
 #   TEST=1 bash reproduce.sh          # also the held-out test match 2013725
 #   PY=/path/to/python DEVICE=cuda bash reproduce.sh
+#   RETRAIN=1 bash reproduce.sh       # train both models from scratch instead of using checkpoints/
 #
-# Install first: pip install -r requirements.txt (Python 3.11). Run from the project root. Needs one GPU: stage 1 takes about 6 h on an A40 / A100, the rest well under an hour.
-# Steps already done are skipped (downloads and dataset caches are reused; a model is retrained only if its
+# Install first: pip install -r requirements.txt (Python 3.11). Run from the project root. Needs one GPU. With the
+# shipped checkpoints the whole run takes about 20 min; with RETRAIN=1 stage 1 adds about 6 h on an A40 / A100.
+# Steps already done are skipped (downloads and dataset caches are reused; a model is trained only if its
 # run folder has no best.pt). Results go to reports/ (git-ignored), models to runs/.
 # The settings are those of the submitted runs (stage 2: start_5182503, stage 1: stage1_5183491); GPU
 # nondeterminism can move the last digits.
@@ -15,8 +17,19 @@ cd "$(dirname "$0")"
 PY="${PY:-python}"
 DEVICE="${DEVICE:-cuda}"
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
-START=runs/start/start_repro
-STAGE1=runs/stage1/stage1_repro
+# The submitted models ship in checkpoints/ and are used unless RETRAIN=1, which trains both from scratch in
+# their own run folders (about six GPU hours).
+if [ "${RETRAIN:-0}" = "1" ]; then
+  START=runs/start/start_retrain
+  STAGE1=runs/stage1/stage1_retrain
+else
+  START=runs/start/start_repro
+  STAGE1=runs/stage1/stage1_repro
+  for pair in "checkpoints/start_5182503:$START" "checkpoints/stage1_5183491:$STAGE1"; do
+    src="${pair%%:*}"; dst="${pair#*:}"
+    if [ ! -f "$dst/best.pt" ]; then mkdir -p "$dst" && cp "$src/best.pt" "$src/args.json" "$dst/"; fi
+  done
+fi
 
 echo "== 1. data: SkillCorner open data (20 matches, pinned commit, hash-checked)"
 "$PY" -m tactical_toggle.data.download
