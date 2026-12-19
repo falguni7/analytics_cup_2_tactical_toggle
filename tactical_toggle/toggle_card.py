@@ -6,8 +6,9 @@ side's real template and token, and K with the toggled template (back four -> --
 opponents and ball. Both versions use the same rollouts for every measure; what really happened is shown for
 calibration.
 
-Pitch control (tactical_toggle/pitch_control.py), the opponent's, at 0, 2, 5 and 10 s, on frames tracked in
-reality only. Velocities of every version come from its own positions (central differences, the same rule
+Pitch control (tactical_toggle/pitch_control.py), the opponent's, on frames tracked in reality only:
+averaged per start over its tracked frames in a window (1-10 s; with --legs 3 also 10-20 and 20-29.4 s),
+the headline, and at single frames (0, 2, 5 and 10 s). Velocities of every version come from its own positions (central differences, the same rule
 for real and model; frame 0 uses the forward difference).
   dangerous space        share of the pitch's Expected Threat (xT) the opponent controls
   control: <zone>        mean opponent control over the cells of a zone: box, front of box, wide in our
@@ -25,7 +26,8 @@ tracked in reality, from positions 0.2 s apart:
 Stage 1 forecasts a mean path and smooths out bursts: model HSR and sprint run well below reality.
 
 Differences are toggled minus real template, paired per start (mean over its K samples), with a 90%
-interval from resampling starts (2000 x).
+interval from resampling starts (2000 x); also as a relative change of the mean in percent (change %, same
+resampling). Team totals add the two wide defenders' distance (full-backs / wing-backs).
 
   python -m tactical_toggle.toggle_card --start-run runs/start/<name> --stage1-run runs/stage1/<name>
   python -m tactical_toggle.toggle_card ... --part test        (the held-out test match)
@@ -37,7 +39,8 @@ control is then also given at 15, 20, 25 and 29.4 s (only spells still tracked t
 the whole tracked spell, still per 10 s. The output folder gets the suffix _<seconds>s.
 
 Output: reports/toggle_card/<start run>/<part>[_<seconds>s]/ (git-ignored)
-  pitch_control.csv, pitch_control_frames.csv, pitch_control_maps.png, running_load.csv,
+  pitch_control_window.csv, pitch_control_window_frames.csv (windows), pitch_control.csv,
+  pitch_control_frames.csv (single frames), pitch_control_maps.png, running_load.csv,
   running_load_team.csv, report.txt
 """
 
@@ -64,6 +67,7 @@ from tactical_toggle.train_stage1 import Conditioning
 OUT_DIR = REPORT_DIR.parent / "toggle_card"
 TIMES = {0: 0, 2: 10, 5: 25, 10: 49}                  # seconds -> frame (5 fps)
 LONG_TIMES = {15: 74, 20: 98, 25: 123, 29.4: 147}     # chained spells (--legs 3)
+WINDOWS = {"1-10 s": (5, 49), "10-20 s": (50, 98), "20-29.4 s": (99, 147)}   # frames, inclusive (5 fps)
 FPS, HSR, SPRINT = 5.0, 5.5, 7.0
 VERSIONS = ("real", "pipeline, real template", "pipeline, toggled")
 BOX_HALF_WIDTH = 20.16
@@ -90,6 +94,27 @@ def paired(toggled, template, seed=0):
             "clear": "yes" if lo > 0 or hi < 0 else ""}
 
 
+def paired_relative(toggled, template, seed=0):
+    """Relative change of the mean, 100 * mean(toggled - template) / mean(template), paired per start, with a
+    90% interval from resampling starts (2000 x)."""
+    t, b = np.asarray(toggled, dtype=float), np.asarray(template, dtype=float)
+    keep = ~(np.isnan(t) | np.isnan(b))
+    t, b = t[keep], b[keep]
+    idx = np.random.default_rng(seed).integers(0, len(t), (2000, len(t)))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        boot = 100 * (t[idx] - b[idx]).mean(1) / b[idx].mean(1)
+    lo, hi = np.quantile(boot[np.isfinite(boot)], [0.05, 0.95])                 # drops resamples with mean 0
+    return {"change %": 100 * (t - b).mean() / b.mean(), "% lo": lo, "% hi": hi,
+            "clear %": "yes" if lo > 0 or hi < 0 else ""}
+
+
+def wide_slots(template):
+    """The two outermost deep (D) slots of a template: full-backs or wing-backs."""
+    deep = [k for k, s in enumerate(slot_labels(template)) if s.startswith("D")]
+    order = np.array(deep)[np.argsort(template[deep, 1])]
+    return [order[0], order[-1]]
+
+
 def slot_labels(template):
     short = {"deep": "D", "middle": "M", "front": "F"}
     return ["GK"] + [short[n.split()[0]] + n.split()[1].split("/")[0] for n in slot_names(template[1:])]
@@ -108,52 +133,73 @@ def real_in_slot_order(ds, template):
     return out[:, None]
 
 
-def pitch_control_rows(ds, ours, side, grid, device, times=TIMES):
-    """ours: version -> [n, K, T, 11, 2]. Per start and time, measures averaged over the K samples."""
+def frame_measures(f, ok, pos, other, tp, vel, k, L, W, grid, device):
+    """Opponent pitch-control measures at frame f for the starts ok (tracked at f), averaged over the K
+    samples: DataFrame indexed by start, and the mean control map."""
     P = grid.points
+    rr = (ok[:, None] * k + np.arange(k)[None]).ravel()                          # rows of (start, sample)
+    st_idx = np.repeat(ok, k)
+    opp, ball, dfd = pos[st_idx, f, 11:22], pos[st_idx, f, 22], tp[rr, f]
+    p_att = pitch_control(opp, other[st_idx, f, :11], dfd, vel[rr, f], ball, grid, dfd_gk=0,
+                          device=device, chunk=256)
+    inside = grid.inside(L[st_idx], W[st_idx])
+    xt = xt_surface(grid, L[st_idx], W[st_idx])
+    gx = P[None, :, 0] + L[st_idx, None] / 2                                      # metres from our goal line
+    ay = np.abs(P[None, :, 1])
+    zones = {"box": (gx <= 16.5) & (ay <= BOX_HALF_WIDTH),
+             "front of box": (gx > 16.5) & (gx <= 32) & (ay <= BOX_HALF_WIDTH),
+             "wide, our third": (gx <= 35) & (ay > BOX_HALF_WIDTH),
+             "behind last line": P[None, :, 0] < dfd[:, 1:, 0].min(1)[:, None],
+             "our half": P[None, :, 0] < 0}
+    pc = p_att.reshape(len(rr), *grid.shape)
+    cx = np.clip(np.searchsorted(grid.xs, opp[..., 0]), 0, len(grid.xs) - 1)
+    cy = np.clip(np.searchsorted(grid.ys, opp[..., 1]), 0, len(grid.ys) - 1)
+    at_opp = pc[np.arange(len(rr))[:, None], cy, cx]
+    m = {"dangerous space": dangerous_space(p_att, xt, inside),
+         **{f"control: {z}": (p_att * (zm & inside)).sum(1) / np.maximum((zm & inside).sum(1), 1)
+            for z, zm in zones.items()},
+         "free receivers": ((at_opp > 0.5) & (opp[..., 0] + L[st_idx, None] / 2 <= 35)).sum(1).astype(float),
+         "control: whole pitch": (p_att * inside).sum(1) / inside.sum(1)}
+    return pd.DataFrame(m).assign(start=st_idx).groupby("start").mean(), pc.mean(0)
+
+
+def pitch_control_rows(ds, ours, side, grid, device, times=TIMES, windows=None):
+    """ours: version -> [n, K, T, 11, 2]. Per start, measures averaged over the K samples: at each time in
+    `times` (one frame), and for each window in `windows` averaged over the start's tracked frames in it.
+    Returns (snapshot rows, window rows, maps)."""
     pos, fm = ds.pos.numpy(), ds.fmask.numpy()
     L, W = ds.pitch[:, 0].numpy(), ds.pitch[:, 1].numpy()
     n = len(ds)
     other = velocities(pos[:, :, 11:], fm)                                        # opponents + ball, real
-    rows, maps = [], {}
+    rows, wrows, maps = [], [], {}
     for name, team_pos in ours.items():
         team_pos = team_pos[:, :, :fm.shape[1]]
         k, T = team_pos.shape[1], team_pos.shape[2]
         tp = team_pos.reshape(n * k, T, 11, 2)
         vel = velocities(tp, np.repeat(fm[:, :T], k, 0))
+        args = (pos, other, tp, vel, k, L, W, grid, device)
         for sec, f in times.items():
             ok = np.flatnonzero(fm[:, f])
             if not len(ok):
                 continue
-            rr = (ok[:, None] * k + np.arange(k)[None]).ravel()                  # rows of (start, sample)
-            st_idx = np.repeat(ok, k)
-            opp, ball, dfd = pos[st_idx, f, 11:22], pos[st_idx, f, 22], tp[rr, f]
-            p_att = pitch_control(opp, other[st_idx, f, :11], dfd, vel[rr, f], ball, grid, dfd_gk=0,
-                                  device=device, chunk=256)
-            inside = grid.inside(L[st_idx], W[st_idx])
-            xt = xt_surface(grid, L[st_idx], W[st_idx])
-            gx = P[None, :, 0] + L[st_idx, None] / 2                              # metres from our goal line
-            ay = np.abs(P[None, :, 1])
-            zones = {"box": (gx <= 16.5) & (ay <= BOX_HALF_WIDTH),
-                     "front of box": (gx > 16.5) & (gx <= 32) & (ay <= BOX_HALF_WIDTH),
-                     "wide, our third": (gx <= 35) & (ay > BOX_HALF_WIDTH),
-                     "behind last line": P[None, :, 0] < dfd[:, 1:, 0].min(1)[:, None],
-                     "our half": P[None, :, 0] < 0}
-            pc = p_att.reshape(len(rr), *grid.shape)
-            cx = np.clip(np.searchsorted(grid.xs, opp[..., 0]), 0, len(grid.xs) - 1)
-            cy = np.clip(np.searchsorted(grid.ys, opp[..., 1]), 0, len(grid.ys) - 1)
-            at_opp = pc[np.arange(len(rr))[:, None], cy, cx]
-            m = {"dangerous space": dangerous_space(p_att, xt, inside),
-                 **{f"control: {z}": (p_att * (zm & inside)).sum(1) / np.maximum((zm & inside).sum(1), 1)
-                    for z, zm in zones.items()},
-                 "free receivers": ((at_opp > 0.5) & (opp[..., 0] + L[st_idx, None] / 2 <= 35)).sum(1).astype(float),
-                 "control: whole pitch": (p_att * inside).sum(1) / inside.sum(1)}
-            df = pd.DataFrame(m).assign(start=st_idx).groupby("start").mean()
+            df, maps[(side, name, sec)] = frame_measures(f, ok, *args)
             for s_i, r in df.iterrows():
                 rows.append({"side": side, "version": name, "t": sec, "start": int(s_i), **r.to_dict()})
-            maps[(side, name, sec)] = pc.mean(0)
+        for label, (lo, hi) in (windows or {}).items():
+            if hi >= T:
+                continue
+            per = []
+            for f in range(lo, hi + 1):
+                ok = np.flatnonzero(fm[:, f])
+                if len(ok):
+                    per.append(frame_measures(f, ok, *args)[0])
+            if not per:
+                continue
+            df = pd.concat(per).groupby(level=0).mean()                          # mean over tracked frames
+            for s_i, r in df.iterrows():
+                wrows.append({"side": side, "version": name, "t": label, "start": int(s_i), **r.to_dict()})
         print(f"{side} pitch control, {name}: done", flush=True)
-    return rows, maps
+    return rows, wrows, maps
 
 
 def load_per_player(team, fm):
@@ -179,10 +225,13 @@ def running_load_rows(ds, ours, formations, side, templates):
                          **{q: float(np.nanmean(v[:, :, k])) for q, v in m.items()}})
         totals[name] = {q: np.nanmean(v[:, :, 1:].max(-1) if q == "top speed" else v[:, :, 1:].sum(-1), 1)
                         for q, v in m.items()}                                     # per start, mean over samples
-    for q in ("distance", "HSR", "sprint", "top speed"):
-        team_rows.append({"side": side, "measure": f"{q} (outfield {'max' if q == 'top speed' else 'sum'})",
-                          **{v: float(np.nanmean(totals[v][q])) for v in VERSIONS},
-                          **paired(totals["pipeline, toggled"][q], totals["pipeline, real template"][q])})
+        totals[name]["wide distance"] = np.nanmean(m["distance"][:, :, wide_slots(templates[formations[name]])], (1, 2))
+    for q in ("distance", "HSR", "sprint", "top speed", "wide distance"):
+        label = ("distance (wide defenders, mean of the two)" if q == "wide distance"
+                 else f"{q} (outfield {'max' if q == 'top speed' else 'sum'})")
+        tog, tpl = totals["pipeline, toggled"][q], totals["pipeline, real template"][q]
+        team_rows.append({"side": side, "measure": label, **{v: float(np.nanmean(totals[v][q])) for v in VERSIONS},
+                          **paired(tog, tpl), **paired_relative(tog, tpl)})
     return rows, team_rows
 
 
@@ -192,8 +241,10 @@ def summarise_pitch_control(F):
     for (side, t), g in F.groupby(["side", "t"], sort=False):
         piv = {v: g[g.version == v].set_index("start") for v in VERSIONS}
         for k in measures:
+            tog = piv["pipeline, toggled"][k]
+            tpl = piv["pipeline, real template"][k].reindex(tog.index)                  # paired per start
             res.append({"side": side, "t (s)": t, "measure": k, **{v: piv[v][k].mean() for v in VERSIONS},
-                        **paired(piv["pipeline, toggled"][k], piv["pipeline, real template"][k])})
+                        **paired(tog, tpl), **paired_relative(tog, tpl)})
     return pd.DataFrame(res)
 
 
@@ -254,7 +305,7 @@ def main(argv=None):
                       system=c["system"])
     templates = load_templates(ck["fold"])
     grid = Grid()
-    pc_rows, maps, load_rows, team_rows = [], {}, [], []
+    pc_rows, win_rows, maps, load_rows, team_rows = [], [], {}, [], []
 
     for real_tok in (0.0, 1.0):
         ds = data.subset((data.windows["part"] == a.part) & (system_of(data.windows) == real_tok))
@@ -277,8 +328,9 @@ def main(argv=None):
             ds = Spells(real_pos, fmask, ds.pitch)
         ours = {"real": real_in_slot_order(ds, templates[real_f]), **rolled}
         times = TIMES if legs is None else {**TIMES, **{s: f for s, f in LONG_TIMES.items() if f < legs.frames}}
-        r, m = pitch_control_rows(ds, ours, side, grid, a.device, times)
+        r, w, m = pitch_control_rows(ds, ours, side, grid, a.device, times, WINDOWS)
         pc_rows += r
+        win_rows += w
         maps.update(m)
         r, t = running_load_rows(ds, ours, formations, side, templates)
         load_rows += r
@@ -288,6 +340,10 @@ def main(argv=None):
     F.to_csv(out / "pitch_control_frames.csv", index=False)
     R = summarise_pitch_control(F)
     R.to_csv(out / "pitch_control.csv", index=False)
+    Fw = pd.DataFrame(win_rows)
+    Fw.to_csv(out / "pitch_control_window_frames.csv", index=False)
+    Rw = summarise_pitch_control(Fw).rename(columns={"t (s)": "window"})
+    Rw.to_csv(out / "pitch_control_window.csv", index=False)
     S = pd.DataFrame(load_rows)
     S.to_csv(out / "running_load.csv", index=False)
     Tm = pd.DataFrame(team_rows)
@@ -298,8 +354,12 @@ def main(argv=None):
     report = []
     for side in R.side.unique():
         t = R[R.side == side].set_index(["measure", "t (s)"]).drop(columns="side")
-        report.append(f"\n{side}: opponent's pitch control; toggled minus real template paired per start "
-                      f"(90% interval)\n{t.round(3).to_string()}\n")
+        w = Rw[Rw.side == side].set_index(["measure", "window"]).drop(columns="side")
+        report.append(f"\n{side}: opponent's pitch control averaged over each window (per start over its tracked "
+                      f"frames); toggled minus real template paired per start (90% interval)\n"
+                      f"{w.round(3).to_string()}\n")
+        report.append(f"\n{side}: opponent's pitch control at single frames; toggled minus real template paired "
+                      f"per start (90% interval)\n{t.round(3).to_string()}\n")
         s = S[S.side == side]
         txt = f"\n{side}: running load per position (m per 10 s of defending; top speed m/s)\n"
         for v in VERSIONS:
