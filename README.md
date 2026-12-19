@@ -11,7 +11,7 @@ Coaches switch defensive system under tactical pressure or after injury, e.g. be
 
 ![Figure 1](docs/toggle_frame.png)
 
-**Figure 1.** Auckland FC's 4-4-2 (left) and toggled counterfactual 3-4-3 prediction (right). Red: replayed opponents and their pitch control; blue: simulated defenders; yellow: deepest line.
+**Figure 1.** Auckland FC's 4-4-2 to toggled counterfactual 3-4-3 prediction. Red: replayed opponents and their pitch control; blue: simulated defenders; yellow: deepest line.
 
 
 #### Methods
